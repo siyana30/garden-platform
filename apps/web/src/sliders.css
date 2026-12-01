@@ -94,3 +94,10 @@
   color: #1d2a1f;
   font-weight: 700;
 }
+
+/* The form styles give every input a border; the range inputs must not have one. */
+.range-slider input[type="range"] {
+  border: none;
+  padding: 0;
+  box-shadow: none;
+}

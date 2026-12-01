@@ -131,3 +131,20 @@ button.secondary {
   flex-wrap: wrap;
   align-items: center;
 }
+
+/* Cancel, Save and Next sit together and stay visible while the long form scrolls. */
+.form-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: #ffffff;
+  border-top: 1px solid #d6ddd2;
+  margin: 0 -1.25rem -1rem;
+  padding: 0.75rem 1.25rem;
+  justify-content: flex-end;
+  gap: 0.6rem;
+}
+
+.form-footer button[type="button"]:not(.secondary) {
+  font-weight: 700;
+}

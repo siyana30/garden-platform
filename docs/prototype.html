@@ -31,6 +31,23 @@
   .platform-step-number { display: inline-flex; align-items: center; justify-content: center; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: #e6ebe2; font-weight: 700; font-size: 0.85rem; }
   .platform-step.done .platform-step-number, .platform-step.current .platform-step-number { background: var(--green); color: #fff; }
   .platform-step.current { border-color: var(--green); color: var(--ink); font-weight: 700; box-shadow: 0 0 0 2px #cfe2d2; }
+  .brief-row { display: flex; gap: 0.6rem; align-items: stretch; }
+  .brief-row .brief-item { flex: 1; }
+  .brief-row > button.secondary { align-self: center; white-space: nowrap; }
+  .brief-summary { display: flex; flex-direction: column; gap: 0.6rem; border-left: 4px solid var(--green); margin-bottom: 0.9rem; }
+  .summary-note { margin: 0; font-size: 0.95rem; }
+  .summary-label { font-size: 0.8rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+  .summary-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+  .summary-chip { background: #e6ebe2; border-radius: 999px; padding: 0.2rem 0.6rem; font-size: 0.85rem; }
+  .site-card { display: flex; flex-direction: column; gap: 0.6rem; margin-bottom: 0.9rem; }
+  .site-card h3 { margin: 0; font-size: 1rem; }
+  .site-search, .site-upload { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  .site-search input { flex: 1 1 200px; }
+  .site-upload input[type="file"] { flex: 1 1 200px; }
+  .place-results { display: flex; flex-direction: column; gap: 0.4rem; }
+  .place-results button { width: 100%; text-align: left; }
+  .file-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+  .file-list li { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; border-top: 1px solid #e6ebe2; padding-top: 0.4rem; }
   .stepper { display: inline-flex; align-items: center; gap: 0.6rem; }
   .stepper-button { width: 2.4rem; height: 2.4rem; padding: 0; border-radius: 50%; font-size: 1.3rem; line-height: 1; }
   .stepper-value { min-width: 2.5rem; text-align: center; font-size: 1.2rem; font-weight: 700; }
@@ -100,6 +117,8 @@
       { id: 1, clientName: "Ivanova family", householdSize: 4, lifestyle: "Entertains often in summer", lifestyleTags: ["Children", "Homegrown food"], zonesWanted: ["Main Dining & Lounge Patio", "Open Lawn / Activity Turf"], budgetMin: 4000, budgetMax: 9000, maintenanceTolerance: "low" },
     ],
     editing: null,
+    sites: {},
+    siteBrief: null,
     errors: [],
   };
 
@@ -136,8 +155,10 @@
 
   function render() {
     app.innerHTML = "";
-    app.append(stepBar(1));
-    app.append(state.screen === "list" ? listView() : formView());
+    const onSite = state.screen === "site";
+    app.append(stepBar(onSite ? 2 : 1));
+    if (onSite) app.append(siteView(state.siteBrief));
+    else app.append(state.screen === "list" ? listView() : formView());
   }
 
   function listView() {
@@ -153,7 +174,15 @@
       const level = MAINT_LABELS[MAINT.indexOf(b.maintenanceTolerance)] ?? b.maintenanceTolerance;
       const item = h(`<button class="brief-item"><strong>${esc(b.clientName)}</strong><span>${b.householdSize} in household · maintenance ${esc(level)}${esc(budget)}</span></button>`);
       item.querySelector("button").addEventListener("click", () => { state.editing = b.id; state.errors = []; state.screen = "form"; render(); });
-      items.append(item);
+      const row = document.createElement("div");
+      row.className = "brief-row";
+      const siteBtn = document.createElement("button");
+      siteBtn.type = "button";
+      siteBtn.className = "secondary";
+      siteBtn.textContent = "Site map";
+      siteBtn.addEventListener("click", () => { state.siteBrief = b; state.screen = "site"; render(); });
+      row.append(item, siteBtn);
+      items.append(row);
     });
     return frag;
   }
@@ -195,9 +224,15 @@
         </fieldset>
         <div class="actions">
           <button type="button" class="secondary" id="cancel">Cancel</button>
-          <button type="submit">Save brief</button>
+          <button type="submit" class="secondary">Save brief</button>
+          <button type="button" id="next">Next step: Site map →</button>
         </div>
       </form>`);
+
+    // Keep handles to elements now: once the fragment is added to the page it is empty.
+    const formEl = frag.querySelector("#brief");
+    const labelSpans = [...frag.querySelectorAll(".scale-labels span")];
+    let goNext = false;
 
     frag.querySelector("#cancel").addEventListener("click", () => { state.screen = "list"; render(); });
 
@@ -272,11 +307,19 @@
 
     frag.querySelector('input[name="maintenanceTolerance"]').addEventListener("input", (e) => {
       const i = Number(e.target.value);
-      frag.querySelectorAll(".scale-labels span").forEach((s, j) => s.classList.toggle("active", j === i));
+      labelSpans.forEach((s, j) => s.classList.toggle("active", j === i));
     });
 
-    frag.querySelector("#brief").addEventListener("submit", (e) => {
+    // Next step: same save as the form, then open the site map.
+    frag.querySelector("#next").addEventListener("click", () => {
+      goNext = true;
+      formEl.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+    });
+
+    formEl.addEventListener("submit", (e) => {
       e.preventDefault();
+      const toSite = goNext;
+      goNext = false;
       const fd = new FormData(e.target);
       const raw = {
         clientName: fd.get("clientName") ?? "",
@@ -291,13 +334,111 @@
       const { errors, value } = validate(raw);
       state.errors = errors;
       if (errors.length) { render(); return; }
-      if (state.editing) Object.assign(b, value);
-      else state.briefs.unshift({ id: Date.now(), ...value });
-      state.screen = "list";
+      let saved;
+      if (state.editing) { Object.assign(b, value); saved = b; }
+      else { saved = { id: Date.now(), ...value }; state.briefs.unshift(saved); }
       state.errors = [];
+      state.siteBrief = saved;
+      state.screen = toSite ? "site" : "list";
       render();
     });
     return frag;
+  }
+
+  // Site map (step 2). Preview only: the place list is fixed and uploads are not saved.
+  const PLACES = [
+    { name: "Plovdiv", country: "Bulgaria", latitude: 42.1354, longitude: 24.7453 },
+    { name: "Sofia", country: "Bulgaria", latitude: 42.6977, longitude: 23.3219 },
+    { name: "Varna", country: "Bulgaria", latitude: 43.2141, longitude: 27.9147 },
+    { name: "Bansko", country: "Bulgaria", latitude: 41.8387, longitude: 23.4887 },
+  ];
+  const KINDS = { sketch: "Sketch", cadastral: "Cadastral map", other: "Other" };
+
+  function summaryHtml(b) {
+    const budget = b.budgetMin !== null && b.budgetMax !== null ? `${euro(b.budgetMin)} to ${euro(b.budgetMax)}` : "Not set";
+    const level = MAINT_LABELS[MAINT.indexOf(b.maintenanceTolerance)] ?? b.maintenanceTolerance;
+    const chips = (list) => list.map((x) => `<span class="summary-chip">${esc(x)}</span>`).join("");
+    const tags = b.lifestyleTags ?? [];
+    return `
+      <section class="card brief-summary" aria-label="Brief summary">
+        <div><strong>${esc(b.clientName)}</strong> <span class="muted">${b.householdSize} in household · maintenance ${esc(level)} · budget ${budget}</span></div>
+        ${b.lifestyle ? `<p class="summary-note">${esc(b.lifestyle)}</p>` : ""}
+        ${tags.length ? `<div class="summary-label">Lifestyle</div><div class="summary-chips">${chips(tags)}</div>` : ""}
+        <div class="summary-label">Zones wanted (${b.zonesWanted.length})</div>
+        ${b.zonesWanted.length ? `<div class="summary-chips">${chips(b.zonesWanted)}</div>` : `<span class="muted">None selected</span>`}
+      </section>`;
+  }
+
+  function siteView(b) {
+    const site = (state.sites[b.id] ??= { place: null, files: [] });
+    const root = h(`
+      <div>
+        <div class="toolbar"><h2>Site map for ${esc(b.clientName)}</h2><button type="button" class="secondary" id="back">Back to briefs</button></div>
+        ${summaryHtml(b)}
+        <div class="card site-card">
+          <h3>1. Location</h3>
+          <form id="search" class="site-search"><input name="q" placeholder="Town or village" aria-label="Place name" /><button type="submit">Search</button></form>
+          <div id="results" class="place-results"></div>
+          <div id="place"></div>
+        </div>
+        <div class="card site-card">
+          <h3>2. What we already know</h3>
+          <div id="known"></div>
+        </div>
+        <div class="card site-card">
+          <h3>3. Sketches and cadastral maps</h3>
+          <p class="muted">Preview: files stay on this page and are not saved.</p>
+          <form id="upload" class="site-upload">
+            <select name="kind" aria-label="What the file is">${Object.entries(KINDS).map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>
+            <input type="file" name="file" accept="application/pdf,image/png,image/jpeg,image/webp" aria-label="Choose a file" />
+            <button type="submit">Upload</button>
+          </form>
+          <ul id="files" class="file-list"></ul>
+        </div>
+      </div>`).firstElementChild;
+
+    const $ = (sel) => root.querySelector(sel);
+    const drawSite = () => {
+      $("#place").innerHTML = site.place
+        ? `<p><strong>${esc(site.place.name)}, ${esc(site.place.country)}</strong> <span class="muted">· ${site.place.latitude.toFixed(4)}, ${site.place.longitude.toFixed(4)}</span></p>`
+        : `<p class="muted">No location chosen yet.</p>`;
+      $("#known").innerHTML = site.place
+        ? `<p class="muted">In the app, this step shows weather history and an estimated USDA zone for the place. This preview is not connected to the server, so those figures are not shown here.</p>`
+        : `<p class="muted">Choose a location to see what is known about it.</p>`;
+      $("#files").innerHTML = site.files.length
+        ? site.files.map((f, i) => `<li><span><strong>${esc(f.name)}</strong> <span class="muted">· ${KINDS[f.kind]} · ${f.size < 1024 ? f.size + " B" : Math.round(f.size / 1024) + " KB"}</span></span><button type="button" class="secondary" data-remove="${i}">Remove</button></li>`).join("")
+        : `<li class="muted">No files yet.</li>`;
+    };
+
+    $("#back").addEventListener("click", () => { state.screen = "list"; render(); });
+    $("#search").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const q = new FormData(e.target).get("q").trim().toLowerCase();
+      const hits = PLACES.filter((p) => q.length >= 2 && p.name.toLowerCase().includes(q));
+      $("#results").innerHTML = hits.length
+        ? hits.map((p) => `<button type="button" class="secondary" data-place="${esc(p.name)}">${esc(p.name)}, ${esc(p.country)}</button>`).join("")
+        : `<p class="muted">No preview place matches. Try Plovdiv, Sofia, Varna or Bansko.</p>`;
+      $("#results").querySelectorAll("[data-place]").forEach((btn) => btn.addEventListener("click", () => {
+        site.place = PLACES.find((p) => p.name === btn.dataset.place);
+        $("#results").innerHTML = "";
+        drawSite();
+      }));
+    });
+    $("#upload").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const file = e.target.elements.file.files[0];
+      if (!file) return;
+      site.files.push({ name: file.name, kind: e.target.elements.kind.value, size: file.size });
+      e.target.elements.file.value = "";
+      drawSite();
+    });
+    $("#files").addEventListener("click", (e) => {
+      const i = e.target.dataset.remove;
+      if (i !== undefined) { site.files.splice(Number(i), 1); drawSite(); }
+    });
+
+    drawSite();
+    return root;
   }
 
   render();

@@ -30,6 +30,12 @@ function messageOf(err: unknown): string {
 
 const show = (value: number | null, unit: string) => (value === null ? "No data" : `${value} ${unit}`);
 
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 interface Props {
   brief: Brief;
   onBack: () => void;
@@ -250,7 +256,7 @@ export function SitePage({ brief, onBack }: Props) {
               <li key={file.id}>
                 <span>
                   <strong>{file.fileName}</strong>
-                  <span className="muted"> · {KIND_LABELS[file.kind]} · {Math.round(file.sizeBytes / 1024)} KB</span>
+                  <span className="muted"> · {KIND_LABELS[file.kind]} · {formatSize(file.sizeBytes)}</span>
                 </span>
                 <span className="file-actions">
                   <a href={siteFileUrl(brief.id, file.id)} target="_blank" rel="noreferrer">
