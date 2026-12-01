@@ -11,6 +11,7 @@ import {
 } from "./api";
 import { BriefSummary } from "./BriefSummary";
 import { describeScale } from "./ScaleInput";
+import { StyleTileContent } from "./StyleTile";
 import { displayName } from "./constants";
 import { GARDEN_STYLE_GROUPS, MAX_GARDEN_STYLES } from "./garden-styles";
 import "./style.css";
@@ -167,16 +168,7 @@ export function StylePage({ brief, onBack, onNext }: Props) {
                   disabled={loading || (!on && atLimit)}
                   onClick={() => toggle(style.name)}
                 >
-                  {rating && <LeafRating value={rating.leaves} />}
-                  <strong>{style.name}</strong>
-                  <span>{style.description}</span>
-                  {rating && rating.tags.length > 0 && (
-                    <span className="style-tags">
-                      {rating.tags.map((tag) => (
-                        <span key={tag} className="style-tag">{tag}</span>
-                      ))}
-                    </span>
-                  )}
+                  <StyleTileContent name={style.name} description={style.description} rating={rating} />
                 </button>
               );
             })}
@@ -194,18 +186,5 @@ export function StylePage({ brief, onBack, onNext }: Props) {
         </button>
       </div>
     </section>
-  );
-}
-
-// Six leaves, filled up to the rating. Decorative: the number is not read out.
-function LeafRating({ value }: { value: number }) {
-  return (
-    <span className="leaf-rating" aria-hidden="true">
-      {[1, 2, 3, 4, 5, 6].map((slot) => (
-        <svg key={slot} viewBox="0 0 24 24" className={slot <= value ? "leaf on" : "leaf"}>
-          <path d="M4 20C4 10 10 4 20 4c0 10-6 16-16 16z" />
-        </svg>
-      ))}
-    </span>
   );
 }

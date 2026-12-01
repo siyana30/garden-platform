@@ -15,3 +15,17 @@
   margin: 0;
   font-size: 1rem;
 }
+
+/* Site facts on the overview */
+.overview-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin: 0;
+}
+.overview-facts div { background: #f5f7f2; border-radius: 8px; padding: 0.6rem 0.75rem; }
+.overview-facts dt { font-size: 0.8rem; color: #5b6a5e; }
+.overview-facts dd { margin: 0.15rem 0 0; font-size: 1.05rem; font-weight: 700; }
+@media (max-width: 640px) { .overview-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.overview-styles h4 { margin: 0.5rem 0 0.4rem; }
