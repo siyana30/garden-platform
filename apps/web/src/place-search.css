@@ -31,16 +31,24 @@
   overflow-y: auto;
 }
 
+.place-suggestions li {
+  margin: 0;
+  padding: 0;
+}
+
+/* Reset the app's global button style, so each suggestion is a plain row. */
 .place-suggestions li button {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   width: 100%;
+  margin: 0;
   padding: 0.55rem 0.9rem;
   border: none;
   border-radius: 0;
   background: transparent;
   color: #1d2a1f;
+  font: inherit;
   text-align: left;
   cursor: pointer;
 }

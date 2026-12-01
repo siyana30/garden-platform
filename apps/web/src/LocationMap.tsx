@@ -16,6 +16,12 @@ const TILE_URL = `https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.
 const ATTRIBUTION =
   '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> © <a href="https://carto.com/attribution/">CARTO</a>';
 
+// Esri satellite and topographic tiles (no key needed). Their terms need attribution
+// and a check before commercial launch.
+const ESRI_ATTRIBUTION = 'Tiles © <a href="https://www.esri.com">Esri</a>, Maxar, Earthstar Geographics';
+const SATELLITE_URL = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+const TOPO_URL = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}";
+
 interface Props {
   latitude: number | null;
   longitude: number | null;
@@ -31,12 +37,14 @@ export function LocationMap({ latitude, longitude, label }: Props) {
   // Create the map once.
   useEffect(() => {
     if (!containerRef.current) return;
-    const map = L.map(containerRef.current, { zoomControl: true, attributionControl: true });
-    L.tileLayer(TILE_URL, {
-      maxNativeZoom: 18,
-      maxZoom: 19,
-      attribution: ATTRIBUTION,
-    }).addTo(map);
+    const map = L.map(containerRef.current, { zoomControl: false, attributionControl: true });
+    const streets = L.tileLayer(TILE_URL, { maxNativeZoom: 18, maxZoom: 19, attribution: ATTRIBUTION });
+    const satellite = L.tileLayer(SATELLITE_URL, { maxNativeZoom: 18, maxZoom: 19, attribution: ESRI_ATTRIBUTION });
+    const topo = L.tileLayer(TOPO_URL, { maxNativeZoom: 18, maxZoom: 19, attribution: ESRI_ATTRIBUTION });
+    streets.addTo(map);
+    // Zoom buttons sit bottom-right, clear of the search box. The layer switch sits top-right.
+    L.control.zoom({ position: "bottomright" }).addTo(map);
+    L.control.layers({ Map: streets, Satellite: satellite, Topo: topo }, undefined, { position: "topright" }).addTo(map);
     map.fitBounds(BULGARIA);
     mapRef.current = map;
     return () => {
