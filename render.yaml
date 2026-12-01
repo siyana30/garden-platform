@@ -7,9 +7,11 @@ services:
     plan: free
     region: frankfurt
     healthCheckPath: /health
+    # --include=dev: the build needs TypeScript, Vite and the type packages, which
+    # npm skips when NODE_ENV=production is set (as it is here).
     buildCommand: >-
-      npm install --prefix apps/api &&
-      npm install --prefix apps/web &&
+      npm install --include=dev --prefix apps/api &&
+      npm install --include=dev --prefix apps/web &&
       npm run build --prefix apps/api &&
       npm run build --prefix apps/web
     startCommand: >-
