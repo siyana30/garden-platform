@@ -11,13 +11,15 @@
   inset: 0;
 }
 
+/* Search box centred across the top of the map, clear of the zoom buttons at the bottom-right. */
 .map-search {
   position: absolute;
   top: 12px;
-  left: 12px;
-  right: 12px;
-  z-index: 1000;
+  left: 50%;
+  transform: translateX(-50%);
+  width: calc(100% - 24px);
   max-width: 440px;
+  z-index: 1000;
 }
 
 /* Marker for the chosen place: a green dot with a white ring. */
