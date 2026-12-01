@@ -258,7 +258,9 @@ siteRouter.delete(
   }),
 );
 
-// Place search, for the location step. Uses the Open-Meteo geocoding service.
+// Place search, for the location step. Uses OpenStreetMap Nominatim, limited to Bulgaria,
+// so small villages are found as well as towns. Nominatim asks for an identifying User-Agent
+// and at most one request per second; a single designer's searches stay well inside that.
 export const geoRouter = express.Router();
 geoRouter.use(requireDesigner);
 
@@ -271,27 +273,44 @@ geoRouter.get(
       return;
     }
     const url =
-      "https://geocoding-api.open-meteo.com/v1/search" +
-      `?name=${encodeURIComponent(q)}&count=6&language=en&format=json`;
-    let results: Array<Record<string, unknown>> = [];
+      "https://nominatim.openstreetmap.org/search" +
+      `?q=${encodeURIComponent(q)}&format=jsonv2&addressdetails=1&limit=8` +
+      "&countrycodes=bg&accept-language=en,bg";
+    type NominatimHit = {
+      name?: string;
+      display_name?: string;
+      lat?: string;
+      lon?: string;
+      address?: Record<string, string>;
+    };
+    let hits: NominatimHit[] = [];
     try {
-      const upstream = await fetch(url);
-      if (!upstream.ok) throw new Error(`Open-Meteo returned ${upstream.status}`);
-      results = ((await upstream.json()) as { results?: Array<Record<string, unknown>> }).results ?? [];
+      const upstream = await fetch(url, {
+        headers: { "User-Agent": "GardenPlatform/0.1 (site map search)", Accept: "application/json" },
+      });
+      if (!upstream.ok) throw new Error(`Nominatim returned ${upstream.status}`);
+      hits = (await upstream.json()) as NominatimHit[];
     } catch (err) {
       console.error("Place search failed:", err);
       res.status(502).json({ error: "The place search is not available right now. Try again later." });
       return;
     }
     res.json(
-      results.map((r) => ({
-        name: String(r.name ?? ""),
-        admin1: typeof r.admin1 === "string" ? r.admin1 : null,
-        country: typeof r.country === "string" ? r.country : null,
-        latitude: Number(r.latitude),
-        longitude: Number(r.longitude),
-        elevation: typeof r.elevation === "number" ? r.elevation : null,
-      })),
+      hits
+        .filter((h) => h.lat && h.lon)
+        .map((h) => {
+          const a = h.address ?? {};
+          const settlement = a.village ?? a.hamlet ?? a.town ?? a.city ?? a.municipality ?? h.name ?? "";
+          return {
+            name: settlement || (h.display_name ?? "").split(",")[0],
+            admin1: a.municipality ?? a.county ?? a.state ?? null,
+            country: a.country ?? "Bulgaria",
+            latitude: Number(h.lat),
+            longitude: Number(h.lon),
+            // Nominatim does not give elevation; the site step shows it only when known.
+            elevation: null,
+          };
+        }),
     );
   }),
 );

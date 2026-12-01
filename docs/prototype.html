@@ -400,7 +400,7 @@
     const $ = (sel) => root.querySelector(sel);
     const drawSite = () => {
       $("#place").innerHTML = site.place
-        ? `<p><strong>${esc(site.place.name)}, ${esc(site.place.country)}</strong> <span class="muted">· ${site.place.latitude.toFixed(4)}, ${site.place.longitude.toFixed(4)}</span></p>`
+        ? `<p><strong>${esc(site.place.name)}, ${esc(site.place.country)}</strong>${site.place.latitude === null ? ` <span class="muted">· coordinates added in the app</span>` : ` <span class="muted">· ${site.place.latitude.toFixed(4)}, ${site.place.longitude.toFixed(4)}</span>`}</p>`
         : `<p class="muted">No location chosen yet.</p>`;
       $("#known").innerHTML = site.place
         ? `<p class="muted">In the app, this step shows weather history and an estimated USDA zone for the place. This preview is not connected to the server, so those figures are not shown here.</p>`
@@ -414,12 +414,21 @@
     $("#search").addEventListener("submit", (e) => {
       e.preventDefault();
       const q = new FormData(e.target).get("q").trim().toLowerCase();
-      const hits = PLACES.filter((p) => q.length >= 2 && p.name.toLowerCase().includes(q));
-      $("#results").innerHTML = hits.length
-        ? hits.map((p) => `<button type="button" class="secondary" data-place="${esc(p.name)}">${esc(p.name)}, ${esc(p.country)}</button>`).join("")
-        : `<p class="muted">No preview place matches. Try Plovdiv, Sofia, Varna or Bansko.</p>`;
-      $("#results").querySelectorAll("[data-place]").forEach((btn) => btn.addEventListener("click", () => {
-        site.place = PLACES.find((p) => p.name === btn.dataset.place);
+      const typed = new FormData(e.target).get("q").trim();
+      const hits = PLACES.filter((p) => typed.length >= 2 && p.name.toLowerCase().includes(typed.toLowerCase()));
+      // Any village or town can be used: in the app, the search finds its coordinates.
+      // The preview has only four places built in, so other names are kept as typed.
+      const options = [
+        ...hits.map((p) => ({ label: `${p.name}, ${p.country}`, place: p })),
+        ...(typed.length >= 2 && !hits.some((p) => p.name.toLowerCase() === typed.toLowerCase())
+          ? [{ label: `Use "${typed}", Bulgaria (coordinates added in the app)`, place: { name: typed, country: "Bulgaria", latitude: null, longitude: null } }]
+          : []),
+      ];
+      $("#results").innerHTML = options.length
+        ? options.map((o, i) => `<button type="button" class="secondary" data-option="${i}">${esc(o.label)}</button>`).join("")
+        : `<p class="muted">Type at least 2 letters of the place name.</p>`;
+      $("#results").querySelectorAll("[data-option]").forEach((btn) => btn.addEventListener("click", () => {
+        site.place = options[Number(btn.dataset.option)].place;
         $("#results").innerHTML = "";
         drawSite();
       }));
