@@ -1,0 +1,297 @@
+import express, { type NextFunction, type Request, type Response } from "express";
+import { requireDesigner } from "../auth.js";
+import { pool } from "../db.js";
+import { summarizeClimate, type DailyRecords } from "../site-data.js";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_FILE_BYTES = 15 * 1024 * 1024;
+const KINDS = ["sketch", "cadastral", "other"] as const;
+const CLIMATE_FROM = "2015-01-01";
+const CLIMATE_TO = "2024-12-31";
+
+type Handler = (req: Request, res: Response) => Promise<void>;
+const route = (handler: Handler) => (req: Request, res: Response, next: NextFunction) => {
+  handler(req, res).catch(next);
+};
+
+// Every site route belongs to one brief. Check it belongs to the signed-in designer first.
+function ownsBrief(req: Request, res: Response, next: NextFunction) {
+  const briefId = String(req.params.briefId);
+  if (!UUID.test(briefId)) {
+    res.status(404).json({ error: "Brief not found." });
+    return;
+  }
+  pool
+    .query("SELECT id FROM briefs WHERE id = $1 AND designer_id = $2", [briefId, res.locals.designerId])
+    .then(({ rows }) => {
+      if (rows.length === 0) {
+        res.status(404).json({ error: "Brief not found." });
+        return;
+      }
+      res.locals.briefId = briefId;
+      next();
+    })
+    .catch(next);
+}
+
+// Recognise the file type from its first bytes, not from the name the browser sends.
+function sniffMime(bytes: Buffer): string | null {
+  if (bytes.subarray(0, 4).toString("latin1") === "%PDF") return "application/pdf";
+  if (bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return "image/jpeg";
+  if (bytes.subarray(0, 4).toString("latin1") === "RIFF" && bytes.subarray(8, 12).toString("latin1") === "WEBP") {
+    return "image/webp";
+  }
+  return null;
+}
+
+interface SiteRow {
+  place_name: string;
+  country: string;
+  latitude: number | null;
+  longitude: number | null;
+  elevation_m: number | null;
+}
+
+interface FileRow {
+  id: string;
+  kind: string;
+  file_name: string;
+  mime_type: string;
+  size_bytes: number;
+  created_at: Date;
+}
+
+function toFile(row: FileRow) {
+  return {
+    id: row.id,
+    kind: row.kind,
+    fileName: row.file_name,
+    mimeType: row.mime_type,
+    sizeBytes: row.size_bytes,
+    createdAt: row.created_at,
+  };
+}
+
+async function loadSite(briefId: string) {
+  const { rows: siteRows } = await pool.query<SiteRow>(
+    "SELECT place_name, country, latitude, longitude, elevation_m FROM sites WHERE brief_id = $1",
+    [briefId],
+  );
+  const { rows: fileRows } = await pool.query<FileRow>(
+    "SELECT id, kind, file_name, mime_type, size_bytes, created_at FROM site_files WHERE brief_id = $1 ORDER BY created_at",
+    [briefId],
+  );
+  const site = siteRows[0];
+  return {
+    placeName: site?.place_name ?? "",
+    country: site?.country ?? "",
+    latitude: site?.latitude ?? null,
+    longitude: site?.longitude ?? null,
+    elevationM: site?.elevation_m ?? null,
+    files: fileRows.map(toFile),
+  };
+}
+
+export const siteRouter = express.Router({ mergeParams: true });
+siteRouter.use(requireDesigner);
+siteRouter.use(ownsBrief);
+
+siteRouter.get(
+  "/",
+  route(async (_req, res) => {
+    res.json(await loadSite(res.locals.briefId));
+  }),
+);
+
+siteRouter.put(
+  "/",
+  route(async (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const errors: string[] = [];
+    const placeName = typeof body.placeName === "string" ? body.placeName.trim() : "";
+    const country = typeof body.country === "string" ? body.country.trim() : "";
+    const latitude = Number(body.latitude);
+    const longitude = Number(body.longitude);
+    const elevation = body.elevationM === null || body.elevationM === undefined ? null : Number(body.elevationM);
+
+    if (!placeName) errors.push("Choose a place from the search results.");
+    if (placeName.length > 200) errors.push("Place name must be 200 characters or fewer.");
+    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) errors.push("Latitude is out of range.");
+    if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) errors.push("Longitude is out of range.");
+    if (elevation !== null && !Number.isFinite(elevation)) errors.push("Elevation must be a number.");
+    if (errors.length > 0) {
+      res.status(400).json({ errors });
+      return;
+    }
+
+    await pool.query(
+      `INSERT INTO sites (brief_id, place_name, country, latitude, longitude, elevation_m)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (brief_id) DO UPDATE SET place_name = EXCLUDED.place_name, country = EXCLUDED.country,
+         latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude, elevation_m = EXCLUDED.elevation_m,
+         updated_at = now()`,
+      [res.locals.briefId, placeName, country, latitude, longitude, elevation],
+    );
+    res.json(await loadSite(res.locals.briefId));
+  }),
+);
+
+// What we can already say about the place, from historical weather records (2015 to 2024).
+siteRouter.get(
+  "/climate",
+  route(async (_req, res) => {
+    const { rows } = await pool.query<SiteRow>("SELECT latitude, longitude FROM sites WHERE brief_id = $1", [
+      res.locals.briefId,
+    ]);
+    const site = rows[0];
+    if (!site || site.latitude === null || site.longitude === null) {
+      res.status(400).json({ error: "Choose the location first." });
+      return;
+    }
+
+    const url =
+      "https://archive-api.open-meteo.com/v1/archive" +
+      `?latitude=${site.latitude}&longitude=${site.longitude}` +
+      `&start_date=${CLIMATE_FROM}&end_date=${CLIMATE_TO}` +
+      "&daily=temperature_2m_min,temperature_2m_mean,precipitation_sum&timezone=auto";
+
+    let daily: DailyRecords | undefined;
+    try {
+      const upstream = await fetch(url);
+      if (!upstream.ok) throw new Error(`Open-Meteo returned ${upstream.status}`);
+      daily = ((await upstream.json()) as { daily?: DailyRecords }).daily;
+    } catch (err) {
+      console.error("Climate lookup failed:", err);
+      res.status(502).json({ error: "The weather service is not available right now. Try again later." });
+      return;
+    }
+    if (!daily) {
+      res.status(502).json({ error: "The weather service sent no data for this place." });
+      return;
+    }
+
+    res.json({
+      ...summarizeClimate(daily),
+      source: "Open-Meteo historical weather (ERA5 reanalysis). Estimates, not a survey.",
+    });
+  }),
+);
+
+// Uploads go in as the raw file body. The name and kind come in headers.
+siteRouter.post(
+  "/files",
+  express.raw({ type: () => true, limit: MAX_FILE_BYTES }),
+  route(async (req, res) => {
+    const bytes = req.body;
+    if (!Buffer.isBuffer(bytes) || bytes.length === 0) {
+      res.status(400).json({ error: "The file is empty." });
+      return;
+    }
+    const mime = sniffMime(bytes);
+    if (!mime) {
+      res.status(400).json({ error: "Upload a PDF, PNG, JPEG or WebP file." });
+      return;
+    }
+    const kind = String(req.headers["x-file-kind"] ?? "");
+    if (!(KINDS as readonly string[]).includes(kind)) {
+      res.status(400).json({ error: "Choose what the file is: sketch, cadastral map or other." });
+      return;
+    }
+    let rawName = String(req.headers["x-file-name"] ?? "upload");
+    try {
+      rawName = decodeURIComponent(rawName);
+    } catch {
+      // Keep the name as sent if it is not valid percent-encoding.
+    }
+    const fileName = rawName.replace(/[\\/\r\n]/g, "_").trim().slice(0, 200) || "upload";
+
+    const { rows } = await pool.query<FileRow>(
+      `INSERT INTO site_files (brief_id, kind, file_name, mime_type, size_bytes, content)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING id, kind, file_name, mime_type, size_bytes, created_at`,
+      [res.locals.briefId, kind, fileName, mime, bytes.length, bytes],
+    );
+    res.status(201).json(toFile(rows[0]));
+  }),
+);
+
+siteRouter.get(
+  "/files/:fileId",
+  route(async (req, res) => {
+    const fileId = String(req.params.fileId);
+    if (!UUID.test(fileId)) {
+      res.status(404).json({ error: "File not found." });
+      return;
+    }
+    const { rows } = await pool.query<{ file_name: string; mime_type: string; content: Buffer }>(
+      "SELECT file_name, mime_type, content FROM site_files WHERE id = $1 AND brief_id = $2",
+      [fileId, res.locals.briefId],
+    );
+    if (rows.length === 0) {
+      res.status(404).json({ error: "File not found." });
+      return;
+    }
+    res.setHeader("Content-Type", rows[0].mime_type);
+    res.setHeader("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(rows[0].file_name)}`);
+    res.send(rows[0].content);
+  }),
+);
+
+siteRouter.delete(
+  "/files/:fileId",
+  route(async (req, res) => {
+    const fileId = String(req.params.fileId);
+    if (!UUID.test(fileId)) {
+      res.status(404).json({ error: "File not found." });
+      return;
+    }
+    const { rowCount } = await pool.query("DELETE FROM site_files WHERE id = $1 AND brief_id = $2", [
+      fileId,
+      res.locals.briefId,
+    ]);
+    if (!rowCount) {
+      res.status(404).json({ error: "File not found." });
+      return;
+    }
+    res.json({ ok: true });
+  }),
+);
+
+// Place search, for the location step. Uses the Open-Meteo geocoding service.
+export const geoRouter = express.Router();
+geoRouter.use(requireDesigner);
+
+geoRouter.get(
+  "/search",
+  route(async (req, res) => {
+    const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    if (q.length < 2 || q.length > 100) {
+      res.status(400).json({ error: "Type at least 2 characters." });
+      return;
+    }
+    const url =
+      "https://geocoding-api.open-meteo.com/v1/search" +
+      `?name=${encodeURIComponent(q)}&count=6&language=en&format=json`;
+    let results: Array<Record<string, unknown>> = [];
+    try {
+      const upstream = await fetch(url);
+      if (!upstream.ok) throw new Error(`Open-Meteo returned ${upstream.status}`);
+      results = ((await upstream.json()) as { results?: Array<Record<string, unknown>> }).results ?? [];
+    } catch (err) {
+      console.error("Place search failed:", err);
+      res.status(502).json({ error: "The place search is not available right now. Try again later." });
+      return;
+    }
+    res.json(
+      results.map((r) => ({
+        name: String(r.name ?? ""),
+        admin1: typeof r.admin1 === "string" ? r.admin1 : null,
+        country: typeof r.country === "string" ? r.country : null,
+        latitude: Number(r.latitude),
+        longitude: Number(r.longitude),
+        elevation: typeof r.elevation === "number" ? r.elevation : null,
+      })),
+    );
+  }),
+);

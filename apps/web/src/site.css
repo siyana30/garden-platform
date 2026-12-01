@@ -1,0 +1,159 @@
+/* Brief summary at the top of the site map. */
+.brief-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  border-left: 4px solid #2f6b3a;
+}
+
+.brief-summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.9rem;
+}
+
+.summary-note {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.summary-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.summary-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #5b6a5e;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.summary-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.summary-chip {
+  background: #e6ebe2;
+  border-radius: 999px;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.85rem;
+}
+
+/* Step 2: site map page. */
+.site-page h3 {
+  margin: 0 0 0.6rem;
+  font-size: 1rem;
+}
+
+.site-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.site-search,
+.site-upload {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.site-search input,
+.site-upload input[type="file"] {
+  flex: 1 1 260px;
+  font: inherit;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid #c4cdbf;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.site-upload select {
+  font: inherit;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid #c4cdbf;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.place-results {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.place-results button {
+  width: 100%;
+  text-align: left;
+}
+
+.site-location {
+  margin: 0;
+}
+
+.site-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.6rem;
+  margin: 0;
+}
+
+.site-facts div {
+  background: #f5f7f2;
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+}
+
+.site-facts dt {
+  font-size: 0.8rem;
+  color: #5b6a5e;
+}
+
+.site-facts dd {
+  margin: 0.15rem 0 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.small {
+  font-size: 0.85rem;
+  margin: 0;
+}
+
+.file-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.file-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  border-top: 1px solid #e6ebe2;
+  padding-top: 0.4rem;
+}
+
+.file-actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.muted {
+  color: #5b6a5e;
+}

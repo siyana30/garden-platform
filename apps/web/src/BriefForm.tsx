@@ -19,6 +19,7 @@ import "./sliders.css";
 interface Props {
   brief: Brief | null;
   onSaved: () => void;
+  onNext: (brief: Brief) => void;
   onCancel: () => void;
 }
 
@@ -57,7 +58,7 @@ function toInput(brief: Brief): BriefInput {
   };
 }
 
-export function BriefForm({ brief, onSaved, onCancel }: Props) {
+export function BriefForm({ brief, onSaved, onNext, onCancel }: Props) {
   const [form, setForm] = useState<BriefInput>(brief ? toInput(brief) : emptyForm);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -89,22 +90,17 @@ export function BriefForm({ brief, onSaved, onCancel }: Props) {
     }));
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  // Saves the brief and returns it, or returns null and shows the problem in the form.
+  async function saveBrief(): Promise<Brief | null> {
     // Checked here, not by the browser, so every problem is shown in this form.
     if (!form.clientName.trim()) {
       setError("Client name is required.");
-      return;
+      return null;
     }
     setError(null);
     setSaving(true);
     try {
-      if (brief) {
-        await updateBrief(brief.id, form);
-      } else {
-        await createBrief(form);
-      }
-      onSaved();
+      return brief ? await updateBrief(brief.id, form) : await createBrief(form);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
@@ -115,9 +111,21 @@ export function BriefForm({ brief, onSaved, onCancel }: Props) {
         setError("Could not save the brief. Please try again.");
       }
       console.error("Save brief failed:", err);
+      return null;
     } finally {
       setSaving(false);
     }
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (await saveBrief()) onSaved();
+  }
+
+  // Save first, so nothing typed is lost, then move on to the site map.
+  async function handleNext() {
+    const saved = await saveBrief();
+    if (saved) onNext(saved);
   }
 
   return (
@@ -175,12 +183,15 @@ export function BriefForm({ brief, onSaved, onCancel }: Props) {
         </p>
       )}
 
-      <div className="actions">
+      <div className="actions form-footer">
         <button type="button" className="secondary" onClick={onCancel}>
           Cancel
         </button>
-        <button type="submit" disabled={saving}>
+        <button type="submit" className="secondary" disabled={saving}>
           {saving ? "Saving…" : "Save brief"}
+        </button>
+        <button type="button" disabled={saving} onClick={() => void handleNext()}>
+          Next step: Site map →
         </button>
       </div>
     </form>

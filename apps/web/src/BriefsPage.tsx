@@ -2,8 +2,12 @@ import { useEffect, useState } from "react";
 import { listBriefs, type Brief } from "./api";
 import { BriefForm } from "./BriefForm";
 import { formatEuro, MAINTENANCE_LABELS } from "./constants";
+import { SitePage } from "./SitePage";
+import { StepIndicator } from "./StepIndicator";
 
-type View = { kind: "list" } | { kind: "form"; brief: Brief | null };
+type View = { kind: "list" } | { kind: "form"; brief: Brief | null } | { kind: "site"; brief: Brief };
+
+// Going back to the list reloads it, so any changes made on the site map show there.
 
 export function BriefsPage() {
   const [briefs, setBriefs] = useState<Brief[]>([]);
@@ -27,47 +31,76 @@ export function BriefsPage() {
     void load();
   }, []);
 
+  // The step bar follows the page: briefs are step 1, the site map is step 2.
+  const step = view.kind === "site" ? 2 : 1;
+  const stepBar = <StepIndicator current={step} />;
+
+  if (view.kind === "site") {
+    return (
+      <>
+        {stepBar}
+        <SitePage
+          brief={view.brief}
+          onBack={() => {
+            setView({ kind: "list" });
+            void load();
+          }}
+        />
+      </>
+    );
+  }
+
   if (view.kind === "form") {
     return (
-      <BriefForm
-        brief={view.brief}
-        onCancel={() => setView({ kind: "list" })}
-        onSaved={() => {
-          setView({ kind: "list" });
-          void load();
-        }}
-      />
+      <>
+        {stepBar}
+        <BriefForm
+          brief={view.brief}
+          onCancel={() => setView({ kind: "list" })}
+          onSaved={() => {
+            setView({ kind: "list" });
+            void load();
+          }}
+          onNext={(saved) => setView({ kind: "site", brief: saved })}
+        />
+      </>
     );
   }
 
   return (
-    <section>
-      <div className="toolbar">
-        <h2>Client briefs</h2>
-        <button type="button" onClick={() => setView({ kind: "form", brief: null })}>
-          New brief
-        </button>
-      </div>
+    <>
+      {stepBar}
+      <section>
+        <div className="toolbar">
+          <h2>Client briefs</h2>
+          <button type="button" onClick={() => setView({ kind: "form", brief: null })}>
+            New brief
+          </button>
+        </div>
 
-      {error && <p className="error" role="alert">{error}</p>}
-      {loading && <p>Loading…</p>}
-      {!loading && briefs.length === 0 && <p>No briefs yet. Start with a new brief for a client.</p>}
+        {error && <p className="error" role="alert">{error}</p>}
+        {loading && <p>Loading…</p>}
+        {!loading && briefs.length === 0 && <p>No briefs yet. Start with a new brief for a client.</p>}
 
-      <ul className="brief-list">
-        {briefs.map((brief) => (
-          <li key={brief.id}>
-            <button type="button" className="card brief-item" onClick={() => setView({ kind: "form", brief })}>
-              <strong>{brief.clientName}</strong>
-              <span>
-                {brief.householdSize} in household · maintenance {MAINTENANCE_LABELS[brief.maintenanceTolerance]}
-                {brief.budgetMin !== null && brief.budgetMax !== null
-                  ? ` · budget ${formatEuro(brief.budgetMin)} to ${formatEuro(brief.budgetMax)}`
-                  : ""}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
+        <ul className="brief-list">
+          {briefs.map((brief) => (
+            <li key={brief.id} className="brief-row">
+              <button type="button" className="card brief-item" onClick={() => setView({ kind: "form", brief })}>
+                <strong>{brief.clientName}</strong>
+                <span>
+                  {brief.householdSize} in household · maintenance {MAINTENANCE_LABELS[brief.maintenanceTolerance]}
+                  {brief.budgetMin !== null && brief.budgetMax !== null
+                    ? ` · budget ${formatEuro(brief.budgetMin)} to ${formatEuro(brief.budgetMax)}`
+                    : ""}
+                </span>
+              </button>
+              <button type="button" className="secondary" onClick={() => setView({ kind: "site", brief })}>
+                Site map
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </>
   );
 }

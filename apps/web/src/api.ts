@@ -83,3 +83,97 @@ export function createBrief(input: BriefInput): Promise<Brief> {
 export function updateBrief(id: string, input: BriefInput): Promise<Brief> {
   return request(`/api/briefs/${id}`, { method: "PUT", body: JSON.stringify(input) });
 }
+
+// Step 2: site map.
+export type SiteFileKind = "sketch" | "cadastral" | "other";
+
+export interface SiteFile {
+  id: string;
+  kind: SiteFileKind;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+export interface Site {
+  placeName: string;
+  country: string;
+  latitude: number | null;
+  longitude: number | null;
+  elevationM: number | null;
+  files: SiteFile[];
+}
+
+export interface Climate {
+  fromYear: number;
+  toYear: number;
+  yearsCounted: number;
+  meanAnnualTemperatureC: number | null;
+  averageColdestNightC: number | null;
+  averageAnnualPrecipitationMm: number | null;
+  usdaZoneEstimate: string | null;
+  source: string;
+}
+
+export interface PlaceResult {
+  name: string;
+  admin1: string | null;
+  country: string | null;
+  latitude: number;
+  longitude: number;
+  elevation: number | null;
+}
+
+export function searchPlaces(query: string): Promise<PlaceResult[]> {
+  return request(`/api/geo/search?q=${encodeURIComponent(query)}`);
+}
+
+export function getSite(briefId: string): Promise<Site> {
+  return request(`/api/briefs/${briefId}/site`);
+}
+
+export function saveSite(
+  briefId: string,
+  place: Pick<PlaceResult, "name" | "country" | "latitude" | "longitude"> & { elevation: number | null },
+): Promise<Site> {
+  const body = {
+    placeName: place.name,
+    country: place.country ?? "",
+    latitude: place.latitude,
+    longitude: place.longitude,
+    elevationM: place.elevation,
+  };
+  return request(`/api/briefs/${briefId}/site`, { method: "PUT", body: JSON.stringify(body) });
+}
+
+export function getClimate(briefId: string): Promise<Climate> {
+  return request(`/api/briefs/${briefId}/site/climate`);
+}
+
+export function siteFileUrl(briefId: string, fileId: string): string {
+  return `/api/briefs/${briefId}/site/files/${fileId}`;
+}
+
+export function deleteSiteFile(briefId: string, fileId: string): Promise<{ ok: boolean }> {
+  return request(`/api/briefs/${briefId}/site/files/${fileId}`, { method: "DELETE" });
+}
+
+// The file goes up as the raw body, so it does not use the JSON helper.
+export async function uploadSiteFile(briefId: string, file: File, kind: SiteFileKind): Promise<SiteFile> {
+  const res = await fetch(`/api/briefs/${briefId}/site/files`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": file.type || "application/octet-stream",
+      "X-File-Name": encodeURIComponent(file.name),
+      "X-File-Kind": kind,
+    },
+    body: file,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new ApiError(data?.error ?? `The upload failed (${res.status}).`, res.status);
+  }
+  return data as SiteFile;
+}

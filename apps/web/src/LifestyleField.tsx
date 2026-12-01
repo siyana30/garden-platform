@@ -32,7 +32,6 @@ export function LifestyleField({ note, tags, onNoteChange, onToggleTag }: Props)
               aria-pressed={selected}
               onClick={() => onToggleTag(tag)}
             >
-              {selected && <span aria-hidden="true">✓ </span>}
               {tag}
             </button>
           );

@@ -47,7 +47,6 @@ export function ZoneTabs({ selected, onToggle }: Props) {
               aria-pressed={isSelected}
               onClick={() => onToggle(zone)}
             >
-              {isSelected && <span aria-hidden="true">✓ </span>}
               {zone}
             </button>
           );

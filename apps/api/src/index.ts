@@ -1,6 +1,7 @@
 import express from "express";
 import { authRouter } from "./routes/auth.js";
 import { briefsRouter } from "./routes/briefs.js";
+import { geoRouter, siteRouter } from "./routes/sites.js";
 
 // Never run without sign-in on a real server.
 if (process.env.NODE_ENV === "production" && process.env.SKIP_AUTH === "true") {
@@ -16,7 +17,10 @@ app.get("/health", (_req, res) => {
 });
 
 app.use("/api/auth", authRouter);
+// The site routes come before the brief routes, so they are matched first.
+app.use("/api/briefs/:briefId/site", siteRouter);
 app.use("/api/briefs", briefsRouter);
+app.use("/api/geo", geoRouter);
 
 // Malformed JSON from the client is a 400, not a server error.
 app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {

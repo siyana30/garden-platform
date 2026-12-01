@@ -97,6 +97,21 @@ button.secondary {
   padding: 0;
 }
 
+.brief-row {
+  display: flex;
+  align-items: stretch;
+  gap: 0.6rem;
+}
+
+.brief-row .brief-item {
+  flex: 1;
+}
+
+.brief-row > button.secondary {
+  align-self: center;
+  white-space: nowrap;
+}
+
 .brief-item {
   display: flex;
   flex-direction: column;
@@ -110,4 +125,9 @@ button.secondary {
 .brief-item span {
   color: #4b5a4e;
   font-size: 0.9rem;
+}
+
+.form-footer {
+  flex-wrap: wrap;
+  align-items: center;
 }

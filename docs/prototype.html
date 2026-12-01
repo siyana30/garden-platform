@@ -214,7 +214,7 @@
             }).join("")}
           </div>
           <div class="zone-panel" role="tabpanel">
-            ${group.zones.map((z) => { const on = zones.includes(z); return `<button type="button" class="tag ${on ? "selected" : ""}" aria-pressed="${on}" data-zone="${esc(z)}">${on ? "✓ " : ""}${esc(z)}</button>`; }).join("")}
+            ${group.zones.map((z) => { const on = zones.includes(z); return `<button type="button" class="tag ${on ? "selected" : ""}" aria-pressed="${on}" data-zone="${esc(z)}">${esc(z)}</button>`; }).join("")}
           </div>
         </div>`;
       zonesBox.querySelectorAll("[data-tab]").forEach((btn) => btn.addEventListener("click", () => { zoneTab = Number(btn.dataset.tab); drawZones(); }));
@@ -232,7 +232,7 @@
     const drawTags = () => {
       tagsBox.innerHTML = LIFESTYLE_TAGS.map((t) => {
         const on = tags.includes(t);
-        return `<button type="button" class="tag ${on ? "selected" : ""}" aria-pressed="${on}">${on ? "✓ " : ""}${esc(t)}</button>`;
+        return `<button type="button" class="tag ${on ? "selected" : ""}" aria-pressed="${on}">${esc(t)}</button>`;
       }).join("");
       tagsBox.querySelectorAll("button").forEach((btn, i) => btn.addEventListener("click", () => {
         const t = LIFESTYLE_TAGS[i];
