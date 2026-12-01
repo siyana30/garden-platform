@@ -19,7 +19,25 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; line-height: 1.5; padding: 1.5rem 1rem; }
-  .phone { max-width: 420px; margin: 0 auto; background: var(--paper); border: 1px solid var(--line); border-radius: 18px; padding: 1rem; }
+  .phone { width: 100%; max-width: 1120px; margin: 0 auto; background: var(--paper); border: 1px solid var(--line); border-radius: 18px; padding: 1.25rem; }
+  .zone-tabs { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .zone-tablist { display: flex; flex-wrap: wrap; background: #eef2eb; border-bottom: 1px solid var(--line); }
+  .zone-tab { background: transparent; color: var(--ink); border-radius: 0; padding: 0.6rem 0.9rem; font-size: 0.9rem; display: inline-flex; align-items: center; gap: 0.4rem; }
+  .zone-tab.active { background: #fff; font-weight: 700; box-shadow: inset 0 -3px 0 var(--green); }
+  .zone-count { background: var(--green); color: #fff; border-radius: 999px; font-size: 0.75rem; padding: 0 0.45rem; line-height: 1.4rem; min-width: 1.4rem; text-align: center; }
+  .zone-panel { display: flex; flex-wrap: wrap; gap: 0.45rem; padding: 0.9rem 1rem; background: #fff; }
+  .platform-steps { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; margin: 0 0 1.25rem; padding: 0; }
+  .platform-step { display: flex; align-items: center; gap: 0.5rem; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 0.35rem 0.9rem 0.35rem 0.35rem; font-size: 0.92rem; color: var(--muted); }
+  .platform-step-number { display: inline-flex; align-items: center; justify-content: center; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: #e6ebe2; font-weight: 700; font-size: 0.85rem; }
+  .platform-step.done .platform-step-number, .platform-step.current .platform-step-number { background: var(--green); color: #fff; }
+  .platform-step.current { border-color: var(--green); color: var(--ink); font-weight: 700; box-shadow: 0 0 0 2px #cfe2d2; }
+  .stepper { display: inline-flex; align-items: center; gap: 0.6rem; }
+  .stepper-button { width: 2.4rem; height: 2.4rem; padding: 0; border-radius: 50%; font-size: 1.3rem; line-height: 1; }
+  .stepper-value { min-width: 2.5rem; text-align: center; font-size: 1.2rem; font-weight: 700; }
+  .field { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.92rem; }
+  .tag-list { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+  .tag { background: #fff; color: var(--ink); border: 1px solid #c4cdbf; border-radius: 999px; padding: 0.35rem 0.8rem; font-size: 0.88rem; }
+  .tag.selected { background: var(--green); border-color: var(--green); color: #fff; }
   .phone header { margin-bottom: 0.75rem; }
   .phone header p { margin: 0; color: var(--muted); font-size: 0.9rem; }
   form { display: flex; flex-direction: column; gap: 0.75rem; }
@@ -61,7 +79,14 @@
 
 <script>
 (() => {
-  const ZONES = ["Patio or seating", "Lawn", "Vegetable beds", "Flower beds", "Play area", "Pond or water feature", "Fruit trees", "Greenhouse"];
+  const LIFESTYLE_TAGS = ["Children", "Pets", "Multi-generational access", "Relax and chill", "Workout and movement", "Wellness and recovery", "Mindfulness and nature watching", "Entertainment", "Work from outdoors", "Morning and evening rituals", "Homegrown food", "Hands-on gardening", "Low maintenance", "DIY and projects", "Privacy and seclusion"];
+  const ZONE_GROUPS = [
+    { name: "Living, Dining & Entertaining", zones: ["Main Dining & Lounge Patio", "Outdoor Kitchen / BBQ & Summer Kitchen", "Fire Pit / Sunken Conversation Area", "Morning Coffee / Reading Nook", "Hammock / Daybed Lounge"] },
+    { name: "Productive & Edible", zones: ["Kitchen Vegetable Garden (Potager)", "Culinary & Medicinal Herb Spiral / Bed", "Orchard & Nut Grove", "Berry Patch / Fruit Cage", "Greenhouse / Polytunnel / Cold Frames"] },
+    { name: "Ornamental & Ecological", zones: ["Pollinator & Perennial Border", "Dry / Gravel / Rockery (Xeriscape) Garden", "Woodland / Shade Garden", "Cut Flower Garden", "Sensory / Aromatic Garden", "Rewilded / Native Meadow Zone"] },
+    { name: "Water, Wellness & Play", zones: ["Water Feature / Wildlife Pond", "Plunge Pool / Natural Swimming Pond", "Wellness / Sauna & Cold Plunge Corner", "Open Lawn / Activity Turf", "Pet & Play Zone"] },
+    { name: "Utility, Work & Transition", zones: ["Composting & Soil-Building Station", "Potting Shed & Tool Storage", "Firewood & Bulk Material Storage", "Service & Utility Corridor", "Threshold / Entryway & Transition Paths"] },
+  ];
   const MAINT = ["very_low", "low", "medium", "high", "very_high"];
   const MAINT_LABELS = ["Very low", "Low", "Medium", "High", "Very high"];
   const BUDGET_MIN = 500, BUDGET_MAX = 50000, BUDGET_STEP = 500;
@@ -72,7 +97,7 @@
   const state = {
     screen: "list",
     briefs: [
-      { id: 1, clientName: "Ivanova family", householdSize: 4, lifestyle: "Entertains often in summer", zonesWanted: ["Patio or seating", "Lawn"], budgetMin: 4000, budgetMax: 9000, maintenanceTolerance: "low" },
+      { id: 1, clientName: "Ivanova family", householdSize: 4, lifestyle: "Entertains often in summer", lifestyleTags: ["Children", "Homegrown food"], zonesWanted: ["Main Dining & Lounge Patio", "Open Lawn / Activity Turf"], budgetMin: 4000, budgetMax: 9000, maintenanceTolerance: "low" },
     ],
     editing: null,
     errors: [],
@@ -99,8 +124,19 @@
     return { errors, value: { ...data, householdSize: hs, budgetMin: min, budgetMax: max } };
   }
 
+  // Platform steps: 1 client brief (built), 2 site map, 3 style, 4 overview map.
+  const STEPS = ["Client brief", "Site map", "Style", "Overview map"];
+  function stepBar(current) {
+    return h(`<nav aria-label="Platform steps"><ol class="platform-steps">${STEPS.map((name, i) => {
+      const n = i + 1;
+      const cls = n === current ? "current" : n < current ? "done" : "upcoming";
+      return `<li class="platform-step ${cls}" ${cls === "current" ? 'aria-current="step"' : ""}><span class="platform-step-number">${cls === "done" ? "✓" : n}</span><span>${esc(name)}</span></li>`;
+    }).join("")}</ol></nav>`);
+  }
+
   function render() {
     app.innerHTML = "";
+    app.append(stepBar(1));
     app.append(state.screen === "list" ? listView() : formView());
   }
 
@@ -127,15 +163,22 @@
     const bMin = Math.min(BUDGET_MAX, Math.max(BUDGET_MIN, b.budgetMin));
     const bMax = Math.min(BUDGET_MAX, Math.max(bMin, b.budgetMax));
     const maintIndex = Math.max(0, MAINT.indexOf(b.maintenanceTolerance));
+    const zones = [...b.zonesWanted];
+    const tags = [...(b.lifestyleTags ?? [])];
+    let zoneTab = 0;
+    let household = b.householdSize;
     const frag = h(`
       <form class="card" id="brief">
         <h2>${state.editing ? "Edit brief" : "New brief"}</h2>
         ${state.errors.length ? `<div>${state.errors.map((e) => `<p class="error">${esc(e)}</p>`).join("")}</div>` : ""}
         <label>Client name<input name="clientName" maxlength="120" value="${esc(b.clientName)}" /></label>
-        <label>Household size<input name="householdSize" type="number" min="1" max="20" value="${esc(b.householdSize)}" /></label>
-        <label>Lifestyle<textarea name="lifestyle" rows="3" maxlength="500" placeholder="Entertaining, children, pets, working from home…">${esc(b.lifestyle)}</textarea></label>
+        <div class="field"><span>Household size</span><div class="stepper" id="household" role="group" aria-label="household size"></div></div>
+        <div class="field"><span>Lifestyle</span>
+          <textarea name="lifestyle" rows="3" maxlength="500" aria-label="Lifestyle notes" placeholder="How do they use their home and garden? Add anything the tags do not cover…">${esc(b.lifestyle)}</textarea>
+          <div class="tag-list" id="tags" role="group" aria-label="Lifestyle suggestions"></div>
+        </div>
         <fieldset><legend>Zones wanted</legend>
-          ${ZONES.map((z) => `<label class="check"><input type="checkbox" name="zones" value="${esc(z)}" ${b.zonesWanted.includes(z) ? "checked" : ""}/>${esc(z)}</label>`).join("")}
+          <div id="zones"></div>
         </fieldset>
         <fieldset><legend>Budget range (EUR, from 500 to 50,000)</legend>
           <div class="range-slider">
@@ -157,6 +200,60 @@
       </form>`);
 
     frag.querySelector("#cancel").addEventListener("click", () => { state.screen = "list"; render(); });
+
+    // Zone tabs: one tab per group, with a checkbox list under it.
+    const zonesBox = frag.querySelector("#zones");
+    const drawZones = () => {
+      const group = ZONE_GROUPS[zoneTab];
+      zonesBox.innerHTML = `
+        <div class="zone-tabs">
+          <div class="zone-tablist" role="tablist">
+            ${ZONE_GROUPS.map((g, i) => {
+              const count = g.zones.filter((z) => zones.includes(z)).length;
+              return `<button type="button" role="tab" aria-selected="${i === zoneTab}" class="zone-tab ${i === zoneTab ? "active" : ""}" data-tab="${i}">${esc(g.name)}${count ? `<span class="zone-count">${count}</span>` : ""}</button>`;
+            }).join("")}
+          </div>
+          <div class="zone-panel" role="tabpanel">
+            ${group.zones.map((z) => { const on = zones.includes(z); return `<button type="button" class="tag ${on ? "selected" : ""}" aria-pressed="${on}" data-zone="${esc(z)}">${on ? "✓ " : ""}${esc(z)}</button>`; }).join("")}
+          </div>
+        </div>`;
+      zonesBox.querySelectorAll("[data-tab]").forEach((btn) => btn.addEventListener("click", () => { zoneTab = Number(btn.dataset.tab); drawZones(); }));
+      zonesBox.querySelectorAll("[data-zone]").forEach((chip) => chip.addEventListener("click", () => {
+        const z = chip.dataset.zone;
+        const at = zones.indexOf(z);
+        if (at >= 0) zones.splice(at, 1); else zones.push(z);
+        drawZones();
+      }));
+    };
+    drawZones();
+
+    // Lifestyle suggestion tags: toggle chips under the note.
+    const tagsBox = frag.querySelector("#tags");
+    const drawTags = () => {
+      tagsBox.innerHTML = LIFESTYLE_TAGS.map((t) => {
+        const on = tags.includes(t);
+        return `<button type="button" class="tag ${on ? "selected" : ""}" aria-pressed="${on}">${on ? "✓ " : ""}${esc(t)}</button>`;
+      }).join("");
+      tagsBox.querySelectorAll("button").forEach((btn, i) => btn.addEventListener("click", () => {
+        const t = LIFESTYLE_TAGS[i];
+        const at = tags.indexOf(t);
+        if (at >= 0) tags.splice(at, 1); else tags.push(t);
+        drawTags();
+      }));
+    };
+    drawTags();
+
+    // Household size: minus and plus buttons, 1 to 20.
+    const householdBox = frag.querySelector("#household");
+    const drawHousehold = () => {
+      householdBox.innerHTML = `
+        <button type="button" class="stepper-button" aria-label="Decrease household size" ${household <= 1 ? "disabled" : ""}>−</button>
+        <output class="stepper-value" aria-live="polite">${household}</output>
+        <button type="button" class="stepper-button" aria-label="Increase household size" ${household >= 20 ? "disabled" : ""}>+</button>`;
+      householdBox.querySelector('[aria-label="Decrease household size"]').addEventListener("click", () => { household = Math.max(1, household - 1); drawHousehold(); });
+      householdBox.querySelector('[aria-label="Increase household size"]').addEventListener("click", () => { household = Math.min(20, household + 1); drawHousehold(); });
+    };
+    drawHousehold();
 
     // Keep the minimum at or below the maximum, and move the highlighted track to match.
     const minInput = frag.querySelector('input[name="budgetMin"]');
@@ -183,9 +280,10 @@
       const fd = new FormData(e.target);
       const raw = {
         clientName: fd.get("clientName") ?? "",
-        householdSize: fd.get("householdSize"),
+        householdSize: household,
         lifestyle: fd.get("lifestyle") ?? "",
-        zonesWanted: fd.getAll("zones"),
+        lifestyleTags: [...tags],
+        zonesWanted: [...zones],
         budgetMin: fd.get("budgetMin"),
         budgetMax: fd.get("budgetMax"),
         maintenanceTolerance: MAINT[Number(fd.get("maintenanceTolerance"))],

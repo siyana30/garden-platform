@@ -17,6 +17,7 @@ interface BriefRow {
   client_name: string;
   household_size: number;
   lifestyle: string;
+  lifestyle_tags: string[];
   zones_wanted: string[];
   budget_min: number | null;
   budget_max: number | null;
@@ -32,6 +33,7 @@ function toBrief(row: BriefRow) {
     clientName: row.client_name,
     householdSize: row.household_size,
     lifestyle: row.lifestyle,
+    lifestyleTags: row.lifestyle_tags,
     zonesWanted: row.zones_wanted,
     budgetMin: row.budget_min,
     budgetMax: row.budget_max,
@@ -66,8 +68,8 @@ briefsRouter.post(
     const b = parsed.value;
     const { rows } = await pool.query<BriefRow>(
       `INSERT INTO briefs (designer_id, client_name, household_size, lifestyle, zones_wanted,
-         budget_min, budget_max, currency, maintenance_tolerance)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         budget_min, budget_max, currency, maintenance_tolerance, lifestyle_tags)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        RETURNING *`,
       [
         res.locals.designerId,
@@ -79,6 +81,7 @@ briefsRouter.post(
         b.budgetMax,
         b.currency,
         b.maintenanceTolerance,
+        b.lifestyleTags,
       ],
     );
     res.status(201).json(toBrief(rows[0]));
@@ -121,7 +124,8 @@ briefsRouter.put(
     const b = parsed.value;
     const { rows } = await pool.query<BriefRow>(
       `UPDATE briefs SET client_name = $3, household_size = $4, lifestyle = $5, zones_wanted = $6,
-         budget_min = $7, budget_max = $8, currency = $9, maintenance_tolerance = $10, updated_at = now()
+         budget_min = $7, budget_max = $8, currency = $9, maintenance_tolerance = $10,
+         lifestyle_tags = $11, updated_at = now()
        WHERE id = $1 AND designer_id = $2
        RETURNING *`,
       [
@@ -135,6 +139,7 @@ briefsRouter.put(
         b.budgetMax,
         b.currency,
         b.maintenanceTolerance,
+        b.lifestyleTags,
       ],
     );
     if (rows.length === 0) {

@@ -1,8 +1,19 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, createBrief, updateBrief, type Brief, type BriefInput } from "./api";
 import { BudgetRangeSlider } from "./BudgetRangeSlider";
-import { BUDGET_MAX, BUDGET_MIN, BUDGET_STEP, ZONE_OPTIONS } from "./constants";
+import {
+  BUDGET_MAX,
+  BUDGET_MIN,
+  BUDGET_STEP,
+  HOUSEHOLD_MAX,
+  HOUSEHOLD_MIN,
+  LIFESTYLE_TAGS,
+  ZONE_OPTIONS,
+} from "./constants";
+import { LifestyleField } from "./LifestyleField";
 import { MaintenanceSlider } from "./MaintenanceSlider";
+import { NumberStepper } from "./NumberStepper";
+import { ZoneTabs } from "./ZoneTabs";
 import "./sliders.css";
 
 interface Props {
@@ -15,6 +26,7 @@ const emptyForm: BriefInput = {
   clientName: "",
   householdSize: 2,
   lifestyle: "",
+  lifestyleTags: [],
   zonesWanted: [],
   budgetMin: BUDGET_MIN,
   budgetMax: BUDGET_MAX,
@@ -35,7 +47,9 @@ function toInput(brief: Brief): BriefInput {
     clientName: brief.clientName,
     householdSize: brief.householdSize,
     lifestyle: brief.lifestyle,
-    zonesWanted: brief.zonesWanted,
+    lifestyleTags: brief.lifestyleTags.filter((tag) => LIFESTYLE_TAGS.includes(tag)),
+    // Drop zone names from the old list, which the API no longer accepts.
+    zonesWanted: brief.zonesWanted.filter((zone) => ZONE_OPTIONS.includes(zone)),
     budgetMin: min,
     budgetMax: Math.max(min, toSliderValue(brief.budgetMax, BUDGET_MAX)),
     currency: brief.currency,
@@ -47,9 +61,24 @@ export function BriefForm({ brief, onSaved, onCancel }: Props) {
   const [form, setForm] = useState<BriefInput>(brief ? toInput(brief) : emptyForm);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+
+  // Bring the message into view, so a problem near the top or bottom of the form is seen.
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [error]);
 
   const update = <K extends keyof BriefInput>(key: K, value: BriefInput[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
+
+  function toggleTag(tag: string) {
+    setForm((current) => ({
+      ...current,
+      lifestyleTags: current.lifestyleTags.includes(tag)
+        ? current.lifestyleTags.filter((t) => t !== tag)
+        : [...current.lifestyleTags, tag],
+    }));
+  }
 
   function toggleZone(zone: string) {
     setForm((current) => ({
@@ -62,6 +91,11 @@ export function BriefForm({ brief, onSaved, onCancel }: Props) {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // Checked here, not by the browser, so every problem is shown in this form.
+    if (!form.clientName.trim()) {
+      setError("Client name is required.");
+      return;
+    }
     setError(null);
     setSaving(true);
     try {
@@ -87,7 +121,7 @@ export function BriefForm({ brief, onSaved, onCancel }: Props) {
   }
 
   return (
-    <form className="card form" onSubmit={handleSubmit}>
+    <form className="card form" onSubmit={handleSubmit} noValidate>
       <h2>{brief ? "Edit brief" : "New brief"}</h2>
 
       <label>
@@ -95,37 +129,27 @@ export function BriefForm({ brief, onSaved, onCancel }: Props) {
         <input required maxLength={120} value={form.clientName} onChange={(e) => update("clientName", e.target.value)} />
       </label>
 
-      <label>
-        Household size
-        <input
-          type="number"
-          min={1}
-          max={20}
-          required
+      <div className="field">
+        <span>Household size</span>
+        <NumberStepper
+          label="household size"
           value={form.householdSize}
-          onChange={(e) => update("householdSize", Number(e.target.value))}
+          min={HOUSEHOLD_MIN}
+          max={HOUSEHOLD_MAX}
+          onChange={(value) => update("householdSize", value)}
         />
-      </label>
+      </div>
 
-      <label>
-        Lifestyle
-        <textarea
-          rows={3}
-          maxLength={500}
-          placeholder="How do they use their home and garden? Entertaining, children, pets, work from home…"
-          value={form.lifestyle}
-          onChange={(e) => update("lifestyle", e.target.value)}
-        />
-      </label>
+      <LifestyleField
+        note={form.lifestyle}
+        tags={form.lifestyleTags}
+        onNoteChange={(note) => update("lifestyle", note)}
+        onToggleTag={toggleTag}
+      />
 
       <fieldset>
         <legend>Zones wanted</legend>
-        {ZONE_OPTIONS.map((zone) => (
-          <label key={zone} className="check">
-            <input type="checkbox" checked={form.zonesWanted.includes(zone)} onChange={() => toggleZone(zone)} />
-            {zone}
-          </label>
-        ))}
+        <ZoneTabs selected={form.zonesWanted} onToggle={toggleZone} />
       </fieldset>
 
       <fieldset>
@@ -145,7 +169,11 @@ export function BriefForm({ brief, onSaved, onCancel }: Props) {
         />
       </fieldset>
 
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && (
+        <p className="error" role="alert" ref={errorRef}>
+          {error}
+        </p>
+      )}
 
       <div className="actions">
         <button type="button" className="secondary" onClick={onCancel}>

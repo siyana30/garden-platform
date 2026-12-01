@@ -5,6 +5,7 @@ export interface Brief {
   clientName: string;
   householdSize: number;
   lifestyle: string;
+  lifestyleTags: string[];
   zonesWanted: string[];
   budgetMin: number | null;
   budgetMax: number | null;
@@ -38,12 +39,20 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     credentials: "same-origin",
     headers: { "Content-Type": "application/json", ...(init.headers ?? {}) },
   });
-  const data = await res.json().catch(() => ({}));
+  // A reply that is not JSON (for example, the dev proxy's error page) means the API did not answer.
+  const data = await res.json().catch(() => null);
   if (!res.ok) {
-    const message = Array.isArray(data.errors) ? data.errors.join(" ") : data.error ?? `Request failed (${res.status}).`;
+    if (data === null) {
+      throw new ApiError(
+        `The server returned an error (${res.status}). Check that the API and the database are running.`,
+        res.status,
+      );
+    }
+    const base = Array.isArray(data.errors) ? data.errors.join(" ") : data.error ?? `Request failed (${res.status}).`;
+    const message = typeof data.detail === "string" ? `${base} (${data.detail})` : base;
     throw new ApiError(message, res.status);
   }
-  return data as T;
+  return (data ?? {}) as T;
 }
 
 export async function me(): Promise<{ email: string } | null> {

@@ -5,16 +5,81 @@ export const CURRENCIES = ["EUR"] as const;
 export const BUDGET_MIN = 500;
 export const BUDGET_MAX = 50000;
 export const BUDGET_STEP = 500;
-export const ZONE_OPTIONS = [
-  "Patio or seating",
-  "Lawn",
-  "Vegetable beds",
-  "Flower beds",
-  "Play area",
-  "Pond or water feature",
-  "Fruit trees",
-  "Greenhouse",
+// Zones are grouped for the form's tabs. Names are stored exactly as written here.
+export const ZONE_GROUPS = [
+  {
+    name: "Living, Dining & Entertaining",
+    zones: [
+      "Main Dining & Lounge Patio",
+      "Outdoor Kitchen / BBQ & Summer Kitchen",
+      "Fire Pit / Sunken Conversation Area",
+      "Morning Coffee / Reading Nook",
+      "Hammock / Daybed Lounge",
+    ],
+  },
+  {
+    name: "Productive & Edible",
+    zones: [
+      "Kitchen Vegetable Garden (Potager)",
+      "Culinary & Medicinal Herb Spiral / Bed",
+      "Orchard & Nut Grove",
+      "Berry Patch / Fruit Cage",
+      "Greenhouse / Polytunnel / Cold Frames",
+    ],
+  },
+  {
+    name: "Ornamental & Ecological",
+    zones: [
+      "Pollinator & Perennial Border",
+      "Dry / Gravel / Rockery (Xeriscape) Garden",
+      "Woodland / Shade Garden",
+      "Cut Flower Garden",
+      "Sensory / Aromatic Garden",
+      "Rewilded / Native Meadow Zone",
+    ],
+  },
+  {
+    name: "Water, Wellness & Play",
+    zones: [
+      "Water Feature / Wildlife Pond",
+      "Plunge Pool / Natural Swimming Pond",
+      "Wellness / Sauna & Cold Plunge Corner",
+      "Open Lawn / Activity Turf",
+      "Pet & Play Zone",
+    ],
+  },
+  {
+    name: "Utility, Work & Transition",
+    zones: [
+      "Composting & Soil-Building Station",
+      "Potting Shed & Tool Storage",
+      "Firewood & Bulk Material Storage",
+      "Service & Utility Corridor",
+      "Threshold / Entryway & Transition Paths",
+    ],
+  },
 ] as const;
+
+export const ZONE_OPTIONS: readonly string[] = ZONE_GROUPS.flatMap((group) => group.zones);
+
+// Suggestion tags shown under the lifestyle note. Stored exactly as written here.
+export const LIFESTYLE_TAGS: readonly string[] = [
+  "Children",
+  "Pets",
+  "Multi-generational access",
+  "Relax and chill",
+  "Workout and movement",
+  "Wellness and recovery",
+  "Mindfulness and nature watching",
+  "Entertainment",
+  "Work from outdoors",
+  "Morning and evening rituals",
+  "Homegrown food",
+  "Hands-on gardening",
+  "Low maintenance",
+  "DIY and projects",
+  "Privacy and seclusion",
+];
 
 export type MaintenanceLevel = (typeof MAINTENANCE_LEVELS)[number];
 export type Currency = (typeof CURRENCIES)[number];
@@ -23,6 +88,7 @@ export interface BriefInput {
   clientName: string;
   householdSize: number;
   lifestyle: string;
+  lifestyleTags: string[];
   zonesWanted: string[];
   budgetMin: number;
   budgetMax: number;
@@ -59,6 +125,12 @@ export function parseBrief(body: unknown): ParseResult {
   const lifestyle = typeof input.lifestyle === "string" ? input.lifestyle.trim() : "";
   if (lifestyle.length > 500) errors.push("Lifestyle notes must be 500 characters or fewer.");
 
+  const rawTags = Array.isArray(input.lifestyleTags) ? input.lifestyleTags : [];
+  const lifestyleTags = rawTags.filter((tag): tag is string => typeof tag === "string");
+  const allowedTags: readonly string[] = LIFESTYLE_TAGS;
+  const unknownTags = lifestyleTags.filter((tag) => !allowedTags.includes(tag));
+  if (unknownTags.length > 0) errors.push(`Unknown lifestyle tags: ${unknownTags.join(", ")}.`);
+
   const rawZones = Array.isArray(input.zonesWanted) ? input.zonesWanted : [];
   const zonesWanted = rawZones.filter((zone): zone is string => typeof zone === "string");
   const allowedZones: readonly string[] = ZONE_OPTIONS;
@@ -91,6 +163,7 @@ export function parseBrief(body: unknown): ParseResult {
       clientName,
       householdSize,
       lifestyle,
+      lifestyleTags: [...new Set(lifestyleTags)],
       zonesWanted: [...new Set(zonesWanted)],
       // Both budget values are numbers here: any "invalid" was rejected above.
       budgetMin: budgetMin as number,

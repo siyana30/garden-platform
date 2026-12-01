@@ -1,0 +1,21 @@
+/* Lifestyle suggestion tags: toggle chips under the note. */
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.tag {
+  background: #ffffff;
+  color: #1d2a1f;
+  border: 1px solid #c4cdbf;
+  border-radius: 999px;
+  padding: 0.35rem 0.8rem;
+  font-size: 0.88rem;
+}
+
+.tag.selected {
+  background: #2f6b3a;
+  border-color: #2f6b3a;
+  color: #ffffff;
+}

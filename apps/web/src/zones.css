@@ -1,0 +1,49 @@
+/* Zone picker: tabs across the top, toggle chips under them. */
+.zone-tabs {
+  border: 1px solid #d6ddd2;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.zone-tablist {
+  display: flex;
+  flex-wrap: wrap;
+  background: #eef2eb;
+  border-bottom: 1px solid #d6ddd2;
+}
+
+.zone-tab {
+  background: transparent;
+  color: #1d2a1f;
+  border-radius: 0;
+  padding: 0.6rem 0.9rem;
+  font-size: 0.9rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.zone-tab.active {
+  background: #ffffff;
+  font-weight: 700;
+  box-shadow: inset 0 -3px 0 #2f6b3a;
+}
+
+.zone-count {
+  background: #2f6b3a;
+  color: #ffffff;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  padding: 0 0.45rem;
+  line-height: 1.4rem;
+  min-width: 1.4rem;
+  text-align: center;
+}
+
+.zone-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding: 0.9rem 1rem;
+  background: #ffffff;
+}

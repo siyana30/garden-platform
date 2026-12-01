@@ -1,0 +1,50 @@
+/* Platform step bar across the top of the app. */
+.platform-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0 0 1.25rem;
+  padding: 0;
+}
+
+.platform-step {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: #ffffff;
+  border: 1px solid #d6ddd2;
+  border-radius: 999px;
+  padding: 0.35rem 0.9rem 0.35rem 0.35rem;
+  font-size: 0.92rem;
+  color: #5b6a5e;
+}
+
+.platform-step-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 50%;
+  background: #e6ebe2;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.platform-step.done .platform-step-number {
+  background: #2f6b3a;
+  color: #ffffff;
+}
+
+.platform-step.current {
+  border-color: #2f6b3a;
+  color: #1d2a1f;
+  font-weight: 700;
+  box-shadow: 0 0 0 2px #cfe2d2;
+}
+
+.platform-step.current .platform-step-number {
+  background: #2f6b3a;
+  color: #ffffff;
+}

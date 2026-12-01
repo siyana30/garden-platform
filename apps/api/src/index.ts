@@ -27,10 +27,15 @@ app.use((err: unknown, _req: express.Request, res: express.Response, next: expre
   next(err);
 });
 
-// Last resort: log the detail, return a generic message.
+// Last resort: log the detail. Outside production, also send the database or code
+// message back, so a failed save shows its real cause (for example, a missing migration).
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error(err);
-  res.status(500).json({ error: "Something went wrong. Please try again." });
+  const detail = process.env.NODE_ENV === "production" || !(err instanceof Error) ? undefined : err.message;
+  res.status(500).json({
+    error: "Something went wrong. Please try again.",
+    ...(detail ? { detail } : {}),
+  });
 });
 
 const port = Number(process.env.PORT ?? 3001);
