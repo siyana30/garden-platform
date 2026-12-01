@@ -4,7 +4,6 @@ import {
   getClimate,
   getSite,
   saveSite,
-  searchPlaces,
   siteFileUrl,
   uploadSiteFile,
   type Brief,
@@ -14,6 +13,8 @@ import {
   type SiteFileKind,
 } from "./api";
 import { BriefSummary } from "./BriefSummary";
+import { LocationMap } from "./LocationMap";
+import { PlaceSearch } from "./PlaceSearch";
 import "./site.css";
 
 const KIND_LABELS: Record<SiteFileKind, string> = {
@@ -46,9 +47,6 @@ export function SitePage({ brief, onBack }: Props) {
   const [site, setSite] = useState<Site | null>(null);
   const [climate, setClimate] = useState<Climate | null>(null);
   const [climateError, setClimateError] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<PlaceResult[]>([]);
-  const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [kind, setKind] = useState<SiteFileKind>("sketch");
   const [uploading, setUploading] = useState(false);
@@ -74,26 +72,12 @@ export function SitePage({ brief, onBack }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [brief.id]);
 
-  async function handleSearch(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError(null);
-    setSearching(true);
-    try {
-      setResults(await searchPlaces(query.trim()));
-    } catch (err) {
-      setError(messageOf(err));
-    } finally {
-      setSearching(false);
-    }
-  }
-
+  // A suggestion was picked: save it, then the map zooms to it and the climate loads.
   async function choosePlace(place: PlaceResult) {
     setError(null);
     try {
       const saved = await saveSite(brief.id, place);
       setSite(saved);
-      setResults([]);
-      setQuery("");
       setClimate(null);
       void loadClimate();
     } catch (err) {
@@ -153,32 +137,16 @@ export function SitePage({ brief, onBack }: Props) {
 
       <div className="card site-card">
         <h3>1. Location</h3>
-        <form className="site-search" onSubmit={handleSearch}>
-          <input
-            type="text"
-            aria-label="Place name"
-            placeholder="Town, village or address"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
+        <div className="map-stage">
+          <LocationMap
+            latitude={hasLocation && site ? site.latitude : null}
+            longitude={hasLocation && site ? site.longitude : null}
+            label={site?.placeName ?? ""}
           />
-          <button type="submit" disabled={searching || query.trim().length < 2}>
-            {searching ? "Searching…" : "Search"}
-          </button>
-        </form>
-
-        {results.length > 0 && (
-          <ul className="place-results">
-            {results.map((place) => (
-              <li key={`${place.latitude},${place.longitude}`}>
-                <button type="button" className="secondary" onClick={() => void choosePlace(place)}>
-                  {place.name}
-                  {place.admin1 ? `, ${place.admin1}` : ""}
-                  {place.country ? `, ${place.country}` : ""}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+          <div className="map-search">
+            <PlaceSearch onSelect={(place) => void choosePlace(place)} />
+          </div>
+        </div>
 
         {hasLocation && site && (
           <p className="site-location">
@@ -193,6 +161,7 @@ export function SitePage({ brief, onBack }: Props) {
             </span>
           </p>
         )}
+
       </div>
 
       <div className="card site-card">

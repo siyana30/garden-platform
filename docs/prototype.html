@@ -4,6 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Garden Platform: client brief prototype</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <style>
   :root {
     --ink: #1d2a1f;
@@ -26,7 +27,7 @@
   .zone-tab.active { background: #fff; font-weight: 700; box-shadow: inset 0 -3px 0 var(--green); }
   .zone-count { background: var(--green); color: #fff; border-radius: 999px; font-size: 0.75rem; padding: 0 0.45rem; line-height: 1.4rem; min-width: 1.4rem; text-align: center; }
   .zone-panel { display: flex; flex-wrap: wrap; gap: 0.45rem; padding: 0.9rem 1rem; background: #fff; }
-  .platform-steps { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; margin: 0 0 1.25rem; padding: 0; }
+  .platform-steps { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; margin: 0.75rem 0 1.25rem; padding: 0; }
   .platform-step { display: flex; align-items: center; gap: 0.5rem; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 0.35rem 0.9rem 0.35rem 0.35rem; font-size: 0.92rem; color: var(--muted); }
   .platform-step-number { display: inline-flex; align-items: center; justify-content: center; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: #e6ebe2; font-weight: 700; font-size: 0.85rem; }
   .platform-step.done .platform-step-number, .platform-step.current .platform-step-number { background: var(--green); color: #fff; }
@@ -41,11 +42,21 @@
   .summary-chip { background: #e6ebe2; border-radius: 999px; padding: 0.2rem 0.6rem; font-size: 0.85rem; }
   .site-card { display: flex; flex-direction: column; gap: 0.6rem; margin-bottom: 0.9rem; }
   .site-card h3 { margin: 0; font-size: 1rem; }
-  .site-search, .site-upload { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
-  .site-search input { flex: 1 1 200px; }
+  .site-upload { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
   .site-upload input[type="file"] { flex: 1 1 200px; }
-  .place-results { display: flex; flex-direction: column; gap: 0.4rem; }
-  .place-results button { width: 100%; text-align: left; }
+
+  /* Map with the search box laid over the top, and suggestions under it. */
+  .map-stage { position: relative; height: 440px; border-radius: 10px; overflow: hidden; }
+  .location-map { position: absolute; inset: 0; }
+  .map-search { position: absolute; top: 12px; left: 12px; right: 12px; z-index: 1000; max-width: 440px; }
+  .place-search { position: relative; width: 100%; }
+  .place-search input[type="search"] { width: 100%; font: inherit; font-size: 1rem; padding: 0.7rem 0.9rem; border: none; border-radius: 10px; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,0.22); }
+  .place-suggestions { position: absolute; top: calc(100% + 6px); left: 0; right: 0; margin: 0; padding: 0.3rem 0; list-style: none; background: #fff; border-radius: 10px; box-shadow: 0 6px 18px rgba(0,0,0,0.22); max-height: 320px; overflow-y: auto; }
+  .place-suggestions li button { display: flex; flex-direction: column; align-items: flex-start; width: 100%; padding: 0.55rem 0.9rem; border: none; border-radius: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
+  .place-suggestions li button:hover { background: #eef2eb; }
+  .place-name { font-weight: 600; }
+  .map-pin { width: 18px; height: 18px; border-radius: 50%; background: var(--green); border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.4); }
+
   .file-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.4rem; }
   .file-list li { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; border-top: 1px solid #e6ebe2; padding-top: 0.4rem; }
   .stepper { display: inline-flex; align-items: center; gap: 0.6rem; }
@@ -94,6 +105,7 @@
 <body>
 <div class="phone" id="app"></div>
 
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 (() => {
   const LIFESTYLE_TAGS = ["Children", "Pets", "Multi-generational access", "Relax and chill", "Workout and movement", "Wellness and recovery", "Mindfulness and nature watching", "Entertainment", "Work from outdoors", "Morning and evening rituals", "Homegrown food", "Hands-on gardening", "Low maintenance", "DIY and projects", "Privacy and seclusion"];
@@ -107,6 +119,7 @@
   const MAINT = ["very_low", "low", "medium", "high", "very_high"];
   const MAINT_LABELS = ["Very low", "Low", "Medium", "High", "Very high"];
   const BUDGET_MIN = 500, BUDGET_MAX = 50000, BUDGET_STEP = 500;
+  const BULGARIA_BOUNDS = [[41.23, 22.35], [44.23, 28.62]];
   const pct = (v) => ((v - BUDGET_MIN) / (BUDGET_MAX - BUDGET_MIN)) * 100;
   const euro = (v) => "€" + Number(v).toLocaleString("en-US");
   const app = document.getElementById("app");
@@ -377,8 +390,15 @@
         ${summaryHtml(b)}
         <div class="card site-card">
           <h3>1. Location</h3>
-          <form id="search" class="site-search"><input name="q" placeholder="Town or village" aria-label="Place name" /><button type="submit">Search</button></form>
-          <div id="results" class="place-results"></div>
+          <div class="map-stage">
+            <div id="map" class="location-map" role="region" aria-label="Map of Bulgaria"></div>
+            <div class="map-search">
+              <div class="place-search">
+                <input id="q" type="search" placeholder="Search a village, town or address in Bulgaria" aria-label="Search for a place in Bulgaria" autocomplete="off" />
+                <ul id="results" class="place-suggestions"></ul>
+              </div>
+            </div>
+          </div>
           <div id="place"></div>
         </div>
         <div class="card site-card">
@@ -398,6 +418,35 @@
       </div>`).firstElementChild;
 
     const $ = (sel) => root.querySelector(sel);
+
+    // Leaflet map: created once the page is on screen, because it needs a visible container.
+    let map = null;
+    let marker = null;
+    const updateMap = () => {
+      if (!map) return;
+      const p = site.place;
+      if (!p || p.latitude === null) {
+        if (marker) { marker.remove(); marker = null; }
+        map.fitBounds(BULGARIA_BOUNDS);
+        return;
+      }
+      const point = [p.latitude, p.longitude];
+      if (marker) marker.setLatLng(point);
+      else marker = L.marker(point, { icon: L.divIcon({ className: "map-pin", iconSize: [18, 18], iconAnchor: [9, 9] }) }).addTo(map);
+      map.flyTo(point, 13, { duration: 1.2 });
+    };
+    setTimeout(() => {
+      const el = root.querySelector("#map");
+      if (!el || typeof L === "undefined") return;
+      map = L.map(el);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      }).addTo(map);
+      map.fitBounds(BULGARIA_BOUNDS);
+      updateMap();
+    }, 0);
+
     const drawSite = () => {
       $("#place").innerHTML = site.place
         ? `<p><strong>${esc(site.place.name)}, ${esc(site.place.country)}</strong>${site.place.latitude === null ? ` <span class="muted">· coordinates added in the app</span>` : ` <span class="muted">· ${site.place.latitude.toFixed(4)}, ${site.place.longitude.toFixed(4)}</span>`}</p>`
@@ -408,31 +457,38 @@
       $("#files").innerHTML = site.files.length
         ? site.files.map((f, i) => `<li><span><strong>${esc(f.name)}</strong> <span class="muted">· ${KINDS[f.kind]} · ${f.size < 1024 ? f.size + " B" : Math.round(f.size / 1024) + " KB"}</span></span><button type="button" class="secondary" data-remove="${i}">Remove</button></li>`).join("")
         : `<li class="muted">No files yet.</li>`;
+      updateMap();
     };
 
-    $("#back").addEventListener("click", () => { state.screen = "list"; render(); });
-    $("#search").addEventListener("submit", (e) => {
-      e.preventDefault();
-      const q = new FormData(e.target).get("q").trim().toLowerCase();
-      const typed = new FormData(e.target).get("q").trim();
+    // Suggestions appear as you type. Any name can be used: the app finds its coordinates.
+    const input = $("#q");
+    const list = $("#results");
+    let options = [];
+    const pick = (place) => {
+      site.place = place;
+      input.value = place.name;
+      list.innerHTML = "";
+      options = [];
+      drawSite();
+    };
+    const showOptions = () => {
+      const typed = input.value.trim();
       const hits = PLACES.filter((p) => typed.length >= 2 && p.name.toLowerCase().includes(typed.toLowerCase()));
-      // Any village or town can be used: in the app, the search finds its coordinates.
-      // The preview has only four places built in, so other names are kept as typed.
-      const options = [
+      options = [
         ...hits.map((p) => ({ label: `${p.name}, ${p.country}`, place: p })),
         ...(typed.length >= 2 && !hits.some((p) => p.name.toLowerCase() === typed.toLowerCase())
           ? [{ label: `Use "${typed}", Bulgaria (coordinates added in the app)`, place: { name: typed, country: "Bulgaria", latitude: null, longitude: null } }]
           : []),
       ];
-      $("#results").innerHTML = options.length
-        ? options.map((o, i) => `<button type="button" class="secondary" data-option="${i}">${esc(o.label)}</button>`).join("")
-        : `<p class="muted">Type at least 2 letters of the place name.</p>`;
-      $("#results").querySelectorAll("[data-option]").forEach((btn) => btn.addEventListener("click", () => {
-        site.place = options[Number(btn.dataset.option)].place;
-        $("#results").innerHTML = "";
-        drawSite();
-      }));
+      list.innerHTML = options.map((o, i) => `<li><button type="button" data-option="${i}"><span class="place-name">${esc(o.label)}</span></button></li>`).join("");
+      list.querySelectorAll("[data-option]").forEach((btn) => btn.addEventListener("click", () => pick(options[Number(btn.dataset.option)].place)));
+    };
+    input.addEventListener("input", showOptions);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && options.length) { e.preventDefault(); pick(options[0].place); }
     });
+
+    $("#back").addEventListener("click", () => { state.screen = "list"; render(); });
     $("#upload").addEventListener("submit", (e) => {
       e.preventDefault();
       const file = e.target.elements.file.files[0];
