@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { authRouter } from "./routes/auth.js";
 import { briefsRouter } from "./routes/briefs.js";
-import { geoRouter, siteRouter } from "./routes/sites.js";
+import { geoRouter, siteRouter, stylesRouter } from "./routes/sites.js";
 
 // Never run without sign-in on a real server.
 if (process.env.NODE_ENV === "production" && process.env.SKIP_AUTH === "true") {
@@ -22,6 +22,7 @@ app.get("/health", (_req, res) => {
 app.use("/api/auth", authRouter);
 // The site routes come before the brief routes, so they are matched first.
 app.use("/api/briefs/:briefId/site", siteRouter);
+app.use("/api/briefs/:briefId/styles", stylesRouter);
 app.use("/api/briefs", briefsRouter);
 app.use("/api/geo", geoRouter);
 

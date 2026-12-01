@@ -40,10 +40,11 @@ function formatSize(bytes: number): string {
 interface Props {
   brief: Brief;
   onBack: () => void;
+  onNext: () => void;
 }
 
 // Step 2: find the place, see what is already known about it, and add sketches or cadastral maps.
-export function SitePage({ brief, onBack }: Props) {
+export function SitePage({ brief, onBack, onNext }: Props) {
   const [site, setSite] = useState<Site | null>(null);
   const [climate, setClimate] = useState<Climate | null>(null);
   const [climateError, setClimateError] = useState<string | null>(null);
@@ -121,6 +122,28 @@ export function SitePage({ brief, onBack }: Props) {
   }
 
   const hasLocation = site !== null && site.latitude !== null && site.longitude !== null;
+
+  // Next step saves the location again, then opens the style step. A location must be chosen first.
+  async function handleNext() {
+    if (!site || !hasLocation) {
+      setError("Choose a location before moving on.");
+      return;
+    }
+    setError(null);
+    try {
+      const saved = await saveSite(brief.id, {
+        name: site.placeName,
+        country: site.country,
+        latitude: site.latitude!,
+        longitude: site.longitude!,
+        elevation: site.elevationM,
+      });
+      setSite(saved);
+      onNext();
+    } catch (err) {
+      setError(messageOf(err));
+    }
+  }
 
   return (
     <section className="site-page">
@@ -239,6 +262,11 @@ export function SitePage({ brief, onBack }: Props) {
             ))}
           </ul>
         )}
+      </div>
+      <div className="actions">
+        <button type="button" onClick={() => void handleNext()}>
+          Next step: Style →
+        </button>
       </div>
     </section>
   );

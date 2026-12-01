@@ -1,0 +1,69 @@
+/* Step 3, garden styles: grouped cards, each style a selectable option with a short description. */
+.style-page {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.style-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.style-group h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.style-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 0.5rem;
+}
+
+.style-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid #c4cdbf;
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--ink);
+  text-align: left;
+  font: inherit;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.style-option strong {
+  font-size: 0.95rem;
+}
+
+.style-option span {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.style-option.selected {
+  background: var(--green);
+  border-color: var(--green);
+  color: #ffffff;
+}
+
+.style-option.selected span {
+  color: #e4efe6;
+}
+
+.style-option:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* The location line in the brief summary, next to the client name. */
+.summary-location {
+  font-size: 0.92rem;
+  font-weight: 600;
+}

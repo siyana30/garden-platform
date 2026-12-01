@@ -3,9 +3,14 @@ import { listBriefs, type Brief } from "./api";
 import { BriefForm } from "./BriefForm";
 import { formatEuro, MAINTENANCE_LABELS } from "./constants";
 import { SitePage } from "./SitePage";
+import { StylePage } from "./StylePage";
 import { StepIndicator } from "./StepIndicator";
 
-type View = { kind: "list" } | { kind: "form"; brief: Brief | null } | { kind: "site"; brief: Brief };
+type View =
+  | { kind: "list" }
+  | { kind: "form"; brief: Brief | null }
+  | { kind: "site"; brief: Brief }
+  | { kind: "style"; brief: Brief };
 
 // Going back to the list reloads it, so any changes made on the site map show there.
 
@@ -31,8 +36,8 @@ export function BriefsPage() {
     void load();
   }, []);
 
-  // The step bar follows the page: briefs are step 1, the site map is step 2.
-  const step = view.kind === "site" ? 2 : 1;
+  // The step bar follows the page: briefs are step 1, the site map 2, the style step 3.
+  const step = view.kind === "style" ? 3 : view.kind === "site" ? 2 : 1;
   const stepBar = <StepIndicator current={step} />;
 
   if (view.kind === "site") {
@@ -45,7 +50,17 @@ export function BriefsPage() {
             setView({ kind: "list" });
             void load();
           }}
+          onNext={() => setView({ kind: "style", brief: view.brief })}
         />
+      </>
+    );
+  }
+
+  if (view.kind === "style") {
+    return (
+      <>
+        {stepBar}
+        <StylePage brief={view.brief} onBack={() => setView({ kind: "site", brief: view.brief })} />
       </>
     );
   }

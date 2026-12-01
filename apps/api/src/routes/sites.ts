@@ -2,6 +2,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { requireDesigner } from "../auth.js";
 import { pool } from "../db.js";
 import { summarizeClimate, type DailyRecords } from "../site-data.js";
+import { GARDEN_STYLES, MAX_GARDEN_STYLES } from "../garden-styles.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
@@ -255,6 +256,63 @@ siteRouter.delete(
       return;
     }
     res.json({ ok: true });
+  }),
+);
+
+// Step 3, garden styles: the styles chosen for a brief, up to MAX_GARDEN_STYLES.
+export const stylesRouter = express.Router({ mergeParams: true });
+stylesRouter.use(requireDesigner);
+stylesRouter.use(ownsBrief);
+
+stylesRouter.get(
+  "/",
+  route(async (_req, res) => {
+    const { rows } = await pool.query<{ style: string }>(
+      "SELECT style FROM brief_styles WHERE brief_id = $1 ORDER BY style",
+      [res.locals.briefId],
+    );
+    res.json({ styles: rows.map((row) => row.style) });
+  }),
+);
+
+stylesRouter.put(
+  "/",
+  route(async (req, res) => {
+    const input = req.body?.styles;
+    if (!Array.isArray(input) || !input.every((item) => typeof item === "string")) {
+      res.status(400).json({ error: "Styles must be a list of style names." });
+      return;
+    }
+    const styles = [...new Set(input as string[])];
+    if (styles.length > MAX_GARDEN_STYLES) {
+      res.status(400).json({ error: `Choose up to ${MAX_GARDEN_STYLES} styles.` });
+      return;
+    }
+    const unknown = styles.filter((style) => !GARDEN_STYLES.includes(style));
+    if (unknown.length > 0) {
+      res.status(400).json({ error: "One or more styles are not on the list." });
+      return;
+    }
+
+    // Replace the whole set in one transaction, so a failed save leaves the old set intact.
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("DELETE FROM brief_styles WHERE brief_id = $1", [res.locals.briefId]);
+      if (styles.length > 0) {
+        await client.query(
+          "INSERT INTO brief_styles (brief_id, style) SELECT $1, unnest($2::text[])",
+          [res.locals.briefId, styles],
+        );
+      }
+      await client.query("COMMIT");
+    } catch (err) {
+      await client.query("ROLLBACK");
+      throw err;
+    } finally {
+      client.release();
+    }
+    res.json({ styles });
   }),
 );
 

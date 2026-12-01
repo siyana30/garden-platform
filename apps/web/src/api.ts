@@ -177,3 +177,14 @@ export async function uploadSiteFile(briefId: string, file: File, kind: SiteFile
   }
   return data as SiteFile;
 }
+
+export function getStyles(briefId: string): Promise<string[]> {
+  return request<{ styles: string[] }>(`/api/briefs/${briefId}/styles`).then((data) => data.styles);
+}
+
+export function saveStyles(briefId: string, styles: string[]): Promise<string[]> {
+  return request<{ styles: string[] }>(`/api/briefs/${briefId}/styles`, {
+    method: "PUT",
+    body: JSON.stringify({ styles }),
+  }).then((data) => data.styles);
+}

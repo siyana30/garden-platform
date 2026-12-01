@@ -3,10 +3,11 @@ import { formatEuro, MAINTENANCE_LABELS } from "./constants";
 
 interface Props {
   brief: Brief;
+  location?: string;
 }
 
 // The brief at a glance, shown at the top of the site map so the designer keeps the client in view.
-export function BriefSummary({ brief }: Props) {
+export function BriefSummary({ brief, location }: Props) {
   const zones = brief.zonesWanted;
   const tags = brief.lifestyleTags;
   const budget =
@@ -18,6 +19,7 @@ export function BriefSummary({ brief }: Props) {
     <section className="card brief-summary" aria-label="Brief summary">
       <div className="brief-summary-head">
         <strong>{brief.clientName}</strong>
+        {location && <span className="summary-location">Location: {location}</span>}
         <span className="muted">
           {brief.householdSize} in household · maintenance {MAINTENANCE_LABELS[brief.maintenanceTolerance]} · budget{" "}
           {budget}
