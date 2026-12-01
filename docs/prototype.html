@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Garden Platform: client brief prototype</title>
+<style>
+  :root {
+    --ink: #1d2a1f;
+    --muted: #5b6a5e;
+    --paper: #f5f7f2;
+    --card: #ffffff;
+    --line: #d6ddd2;
+    --green: #2f6b3a;
+    --red: #9b1c1c;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--ink);
+    background: var(--paper);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; line-height: 1.5; padding: 1.5rem 1rem; }
+  .phone { max-width: 420px; margin: 0 auto; background: var(--paper); border: 1px solid var(--line); border-radius: 18px; padding: 1rem; }
+  .phone header { margin-bottom: 0.75rem; }
+  .phone header p { margin: 0; color: var(--muted); font-size: 0.9rem; }
+  form { display: flex; flex-direction: column; gap: 0.75rem; }
+  label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.92rem; }
+  label.check { flex-direction: row; align-items: center; gap: 0.45rem; }
+  fieldset { border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; gap: 0.4rem; padding: 0.6rem 0.75rem; margin: 0; }
+  legend { font-size: 0.92rem; }
+  input, select, textarea { font: inherit; padding: 0.45rem 0.55rem; border: 1px solid #c4cdbf; border-radius: 8px; background: #fff; }
+  button { font: inherit; padding: 0.45rem 0.9rem; border: none; border-radius: 8px; background: var(--green); color: #fff; cursor: pointer; }
+  button.secondary { background: #e6ebe2; color: var(--ink); }
+  .actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
+  .card { background: var(--card); border-radius: 12px; padding: 1.1rem 1.25rem; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .error { color: var(--red); margin: 0; font-size: 0.9rem; }
+  .muted { color: var(--muted); font-size: 0.9rem; }
+  .brief-item { display: block; width: 100%; text-align: left; background: #fff; color: var(--ink); margin-bottom: 0.5rem; }
+  .brief-item span { display: block; color: var(--muted); font-size: 0.88rem; }
+  .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem; }
+  .toolbar h2 { margin: 0; font-size: 1.1rem; }
+  .form h2 { margin: 0; font-size: 1.1rem; }
+
+  /* Sliders (same look as apps/web/src/sliders.css) */
+  .range-slider { position: relative; height: 2.2rem; margin-top: 0.4rem; }
+  .range-slider input[type="range"] { position: absolute; left: 0; top: 0.5rem; width: 100%; height: 1.2rem; margin: 0; padding: 0; border: none; background: none; pointer-events: none; -webkit-appearance: none; appearance: none; }
+  .range-slider input[type="range"]::-webkit-slider-runnable-track { background: transparent; height: 4px; }
+  .range-slider input[type="range"]::-moz-range-track { background: transparent; }
+  .range-slider input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; pointer-events: auto; width: 20px; height: 20px; margin-top: -8px; border-radius: 50%; background: var(--green); border: 2px solid #fff; box-shadow: 0 0 0 1px var(--green); cursor: pointer; }
+  .range-slider input[type="range"]::-moz-range-thumb { pointer-events: auto; width: 18px; height: 18px; border-radius: 50%; background: var(--green); border: 2px solid #fff; cursor: pointer; }
+  .range-track, .range-fill { position: absolute; top: 1.1rem; height: 4px; border-radius: 2px; }
+  .range-track { left: 0; right: 0; background: var(--line); }
+  .range-fill { background: var(--green); }
+  .range-values { margin: 0.2rem 0 0; font-size: 0.92rem; font-weight: 600; }
+  .single-slider { width: 100%; accent-color: var(--green); margin: 0.4rem 0 0; }
+  .scale-labels { display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--muted); margin-top: 0.2rem; }
+  .scale-labels .active { color: var(--ink); font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="phone" id="app"></div>
+
+<script>
+(() => {
+  const ZONES = ["Patio or seating", "Lawn", "Vegetable beds", "Flower beds", "Play area", "Pond or water feature", "Fruit trees", "Greenhouse"];
+  const MAINT = ["very_low", "low", "medium", "high", "very_high"];
+  const MAINT_LABELS = ["Very low", "Low", "Medium", "High", "Very high"];
+  const BUDGET_MIN = 500, BUDGET_MAX = 50000, BUDGET_STEP = 500;
+  const pct = (v) => ((v - BUDGET_MIN) / (BUDGET_MAX - BUDGET_MIN)) * 100;
+  const euro = (v) => "€" + Number(v).toLocaleString("en-US");
+  const app = document.getElementById("app");
+
+  const state = {
+    screen: "list",
+    briefs: [
+      { id: 1, clientName: "Ivanova family", householdSize: 4, lifestyle: "Entertains often in summer", zonesWanted: ["Patio or seating", "Lawn"], budgetMin: 4000, budgetMax: 9000, maintenanceTolerance: "low" },
+    ],
+    editing: null,
+    errors: [],
+  };
+
+  function h(html) { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content; }
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  function validate(data) {
+    const errors = [];
+    if (!data.clientName.trim()) errors.push("Client name is required.");
+    if (data.clientName.trim().length > 120) errors.push("Client name must be 120 characters or fewer.");
+    const hs = Number(data.householdSize);
+    if (!Number.isInteger(hs) || hs < 1 || hs > 20) errors.push("Household size must be a whole number from 1 to 20.");
+    if (data.lifestyle.length > 500) errors.push("Lifestyle notes must be 500 characters or fewer.");
+    const min = Number(data.budgetMin);
+    const max = Number(data.budgetMax);
+    const onGrid = (v) => Number.isInteger(v) && v >= BUDGET_MIN && v <= BUDGET_MAX && v % BUDGET_STEP === 0;
+    if (!onGrid(min) || !onGrid(max)) {
+      errors.push("Budget must be between 500 and 50,000 EUR, in steps of 500.");
+    } else if (min > max) {
+      errors.push("The minimum budget cannot be above the maximum budget.");
+    }
+    return { errors, value: { ...data, householdSize: hs, budgetMin: min, budgetMax: max } };
+  }
+
+  function render() {
+    app.innerHTML = "";
+    app.append(state.screen === "list" ? listView() : formView());
+  }
+
+  function listView() {
+    const frag = h(`
+      <header><strong>Garden Platform</strong><p>Client briefs</p></header>
+      <div class="toolbar"><h2>Client briefs</h2><button id="new">New brief</button></div>
+      <div id="items"></div>`);
+    frag.querySelector("#new").addEventListener("click", () => { state.editing = null; state.errors = []; state.screen = "form"; render(); });
+    const items = frag.querySelector("#items");
+    if (state.briefs.length === 0) items.append(h(`<p class="muted">No briefs yet.</p>`));
+    state.briefs.forEach((b) => {
+      const budget = b.budgetMin !== null && b.budgetMax !== null ? ` · budget ${euro(b.budgetMin)} to ${euro(b.budgetMax)}` : "";
+      const level = MAINT_LABELS[MAINT.indexOf(b.maintenanceTolerance)] ?? b.maintenanceTolerance;
+      const item = h(`<button class="brief-item"><strong>${esc(b.clientName)}</strong><span>${b.householdSize} in household · maintenance ${esc(level)}${esc(budget)}</span></button>`);
+      item.querySelector("button").addEventListener("click", () => { state.editing = b.id; state.errors = []; state.screen = "form"; render(); });
+      items.append(item);
+    });
+    return frag;
+  }
+
+  function formView() {
+    const b = state.briefs.find((x) => x.id === state.editing) ?? { clientName: "", householdSize: 2, lifestyle: "", zonesWanted: [], budgetMin: BUDGET_MIN, budgetMax: BUDGET_MAX, maintenanceTolerance: "medium" };
+    const bMin = Math.min(BUDGET_MAX, Math.max(BUDGET_MIN, b.budgetMin));
+    const bMax = Math.min(BUDGET_MAX, Math.max(bMin, b.budgetMax));
+    const maintIndex = Math.max(0, MAINT.indexOf(b.maintenanceTolerance));
+    const frag = h(`
+      <form class="card" id="brief">
+        <h2>${state.editing ? "Edit brief" : "New brief"}</h2>
+        ${state.errors.length ? `<div>${state.errors.map((e) => `<p class="error">${esc(e)}</p>`).join("")}</div>` : ""}
+        <label>Client name<input name="clientName" maxlength="120" value="${esc(b.clientName)}" /></label>
+        <label>Household size<input name="householdSize" type="number" min="1" max="20" value="${esc(b.householdSize)}" /></label>
+        <label>Lifestyle<textarea name="lifestyle" rows="3" maxlength="500" placeholder="Entertaining, children, pets, working from home…">${esc(b.lifestyle)}</textarea></label>
+        <fieldset><legend>Zones wanted</legend>
+          ${ZONES.map((z) => `<label class="check"><input type="checkbox" name="zones" value="${esc(z)}" ${b.zonesWanted.includes(z) ? "checked" : ""}/>${esc(z)}</label>`).join("")}
+        </fieldset>
+        <fieldset><legend>Budget range (EUR, from 500 to 50,000)</legend>
+          <div class="range-slider">
+            <div class="range-track"></div>
+            <div class="range-fill" id="fill"></div>
+            <input type="range" name="budgetMin" aria-label="Minimum budget" min="${BUDGET_MIN}" max="${BUDGET_MAX}" step="${BUDGET_STEP}" value="${bMin}" />
+            <input type="range" name="budgetMax" aria-label="Maximum budget" min="${BUDGET_MIN}" max="${BUDGET_MAX}" step="${BUDGET_STEP}" value="${bMax}" />
+          </div>
+          <p class="range-values" id="rangeText"></p>
+        </fieldset>
+        <fieldset><legend>Maintenance tolerance</legend>
+          <input type="range" class="single-slider" name="maintenanceTolerance" aria-label="Maintenance tolerance" min="0" max="4" step="1" value="${maintIndex}" />
+          <div class="scale-labels">${MAINT_LABELS.map((l, i) => `<span class="${i === maintIndex ? "active" : ""}">${l}</span>`).join("")}</div>
+        </fieldset>
+        <div class="actions">
+          <button type="button" class="secondary" id="cancel">Cancel</button>
+          <button type="submit">Save brief</button>
+        </div>
+      </form>`);
+
+    frag.querySelector("#cancel").addEventListener("click", () => { state.screen = "list"; render(); });
+
+    // Keep the minimum at or below the maximum, and move the highlighted track to match.
+    const minInput = frag.querySelector('input[name="budgetMin"]');
+    const maxInput = frag.querySelector('input[name="budgetMax"]');
+    const fill = frag.querySelector("#fill");
+    const rangeText = frag.querySelector("#rangeText");
+    const paintRange = () => {
+      const lo = Number(minInput.value), hi = Number(maxInput.value);
+      fill.style.left = pct(lo) + "%";
+      fill.style.width = (pct(hi) - pct(lo)) + "%";
+      rangeText.textContent = euro(lo) + " to " + euro(hi);
+    };
+    minInput.addEventListener("input", () => { if (Number(minInput.value) > Number(maxInput.value)) minInput.value = maxInput.value; paintRange(); });
+    maxInput.addEventListener("input", () => { if (Number(maxInput.value) < Number(minInput.value)) maxInput.value = minInput.value; paintRange(); });
+    paintRange();
+
+    frag.querySelector('input[name="maintenanceTolerance"]').addEventListener("input", (e) => {
+      const i = Number(e.target.value);
+      frag.querySelectorAll(".scale-labels span").forEach((s, j) => s.classList.toggle("active", j === i));
+    });
+
+    frag.querySelector("#brief").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const raw = {
+        clientName: fd.get("clientName") ?? "",
+        householdSize: fd.get("householdSize"),
+        lifestyle: fd.get("lifestyle") ?? "",
+        zonesWanted: fd.getAll("zones"),
+        budgetMin: fd.get("budgetMin"),
+        budgetMax: fd.get("budgetMax"),
+        maintenanceTolerance: MAINT[Number(fd.get("maintenanceTolerance"))],
+      };
+      const { errors, value } = validate(raw);
+      state.errors = errors;
+      if (errors.length) { render(); return; }
+      if (state.editing) Object.assign(b, value);
+      else state.briefs.unshift({ id: Date.now(), ...value });
+      state.screen = "list";
+      state.errors = [];
+      render();
+    });
+    return frag;
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>

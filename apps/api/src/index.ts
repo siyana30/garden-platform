@@ -1,0 +1,39 @@
+import express from "express";
+import { authRouter } from "./routes/auth.js";
+import { briefsRouter } from "./routes/briefs.js";
+
+// Never run without sign-in on a real server.
+if (process.env.NODE_ENV === "production" && process.env.SKIP_AUTH === "true") {
+  console.error("SKIP_AUTH=true is not allowed in production. Turn sign-in back on first.");
+  process.exit(1);
+}
+
+const app = express();
+app.use(express.json({ limit: "100kb" }));
+
+app.get("/health", (_req, res) => {
+  res.json({ status: "ok" });
+});
+
+app.use("/api/auth", authRouter);
+app.use("/api/briefs", briefsRouter);
+
+// Malformed JSON from the client is a 400, not a server error.
+app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (err instanceof SyntaxError && "body" in err) {
+    res.status(400).json({ error: "Request body is not valid JSON." });
+    return;
+  }
+  next(err);
+});
+
+// Last resort: log the detail, return a generic message.
+app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error(err);
+  res.status(500).json({ error: "Something went wrong. Please try again." });
+});
+
+const port = Number(process.env.PORT ?? 3001);
+app.listen(port, () => {
+  console.log(`API listening on http://localhost:${port}`);
+});

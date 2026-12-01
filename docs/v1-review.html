@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Garden Platform: Milestone 1 review</title>
+<style>
+  :root {
+    --ink: #1d2a1f;
+    --muted: #5b6a5e;
+    --paper: #f5f7f2;
+    --card: #ffffff;
+    --line: #d6ddd2;
+    --green: #2f6b3a;
+    --red: #9b1c1c;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--ink);
+    background: var(--paper);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; line-height: 1.5; }
+  main { max-width: 920px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  h1 { margin: 0 0 0.25rem; font-size: 1.8rem; }
+  h2 { margin: 2.5rem 0 0.75rem; font-size: 1.25rem; border-bottom: 1px solid var(--line); padding-bottom: 0.4rem; }
+  h3 { margin: 1.25rem 0 0.4rem; font-size: 1rem; }
+  p, li { color: var(--ink); }
+  .muted { color: var(--muted); }
+  .pill { display: inline-block; padding: 0.15rem 0.6rem; border-radius: 999px; background: #e6ebe2; font-size: 0.85rem; margin-right: 0.4rem; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 10px; overflow: hidden; font-size: 0.92rem; }
+  th, td { text-align: left; padding: 0.5rem 0.7rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: #eef2eb; font-weight: 600; }
+  code { background: #eef2eb; padding: 0.05rem 0.3rem; border-radius: 4px; font-size: 0.9em; }
+  .card { background: var(--card); border-radius: 12px; padding: 1.1rem 1.25rem; box-shadow: 0 1px 2px rgba(0,0,0,.06); margin-bottom: 0.9rem; }
+
+  /* Prototype */
+  .phone { max-width: 420px; margin: 0 auto; background: var(--paper); border: 1px solid var(--line); border-radius: 18px; padding: 1rem; }
+  .phone header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; }
+  .phone header p { margin: 0; color: var(--muted); font-size: 0.9rem; }
+  form { display: flex; flex-direction: column; gap: 0.75rem; }
+  label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.92rem; }
+  label.check { flex-direction: row; align-items: center; gap: 0.45rem; }
+  fieldset { border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; gap: 0.4rem; padding: 0.6rem 0.75rem; }
+  fieldset.budget { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+  input, select, textarea { font: inherit; padding: 0.45rem 0.55rem; border: 1px solid #c4cdbf; border-radius: 8px; background: #fff; }
+  button { font: inherit; padding: 0.45rem 0.9rem; border: none; border-radius: 8px; background: var(--green); color: #fff; cursor: pointer; }
+  button.secondary { background: #e6ebe2; color: var(--ink); }
+  .actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
+  .error { color: var(--red); margin: 0; font-size: 0.9rem; }
+  .brief-item { display: block; width: 100%; text-align: left; background: #fff; color: var(--ink); margin-bottom: 0.5rem; }
+  .brief-item span { display: block; color: var(--muted); font-size: 0.88rem; }
+  .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem; }
+  .toolbar h2 { border: none; margin: 0; padding: 0; font-size: 1.1rem; }
+  .note { font-size: 0.85rem; color: var(--muted); margin-top: 0.5rem; }
+
+  /* Sliders (same look as apps/web/src/sliders.css) */
+  .range-slider { position: relative; height: 2.2rem; margin-top: 0.4rem; }
+  .range-slider input[type="range"] { position: absolute; left: 0; top: 0.5rem; width: 100%; height: 1.2rem; margin: 0; background: none; pointer-events: none; -webkit-appearance: none; appearance: none; padding: 0; border: none; }
+  .range-slider input[type="range"]::-webkit-slider-runnable-track { background: transparent; height: 4px; }
+  .range-slider input[type="range"]::-moz-range-track { background: transparent; }
+  .range-slider input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; pointer-events: auto; width: 20px; height: 20px; margin-top: -8px; border-radius: 50%; background: var(--green); border: 2px solid #fff; box-shadow: 0 0 0 1px var(--green); cursor: pointer; }
+  .range-slider input[type="range"]::-moz-range-thumb { pointer-events: auto; width: 18px; height: 18px; border-radius: 50%; background: var(--green); border: 2px solid #fff; cursor: pointer; }
+  .range-track, .range-fill { position: absolute; top: 1.1rem; height: 4px; border-radius: 2px; }
+  .range-track { left: 0; right: 0; background: var(--line); }
+  .range-fill { background: var(--green); }
+  .range-values { margin: 0.2rem 0 0; font-size: 0.92rem; font-weight: 600; }
+  .single-slider { width: 100%; accent-color: var(--green); margin: 0.4rem 0 0; }
+  .scale-labels { display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--muted); margin-top: 0.2rem; }
+  .scale-labels .active { color: var(--ink); font-weight: 700; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Garden Platform: Milestone 1 review</h1>
+  <p class="muted">Client briefs. Status: built, not yet run or committed.</p>
+  <p>
+    <span class="pill">Version 1</span>
+    <span class="pill">Single-user mode</span>
+    <span class="pill">English UI</span>
+    <span class="pill">EUR only</span>
+  </p>
+
+  <h2>What this milestone covers</h2>
+  <ul>
+    <li><strong>Client briefs:</strong> create, list and edit. Fields: client name, household size, lifestyle, zones wanted, budget range (EUR), maintenance tolerance.</li>
+    <li><strong>Sign-in:</strong> built, but not in the flow while you are the only user. It can be switched on later.</li>
+    <li><strong>Out of scope:</strong> homeowner accounts (handled by email and meetings in v1), the garden site, styles, plan, and any plant or climate APIs.</li>
+  </ul>
+
+  <h2>Clickable prototype</h2>
+  <p class="muted">This is a static preview of the screens. It checks the same rules as the API, but it doesn't save anything between page loads.</p>
+
+  <div class="phone" id="app"></div>
+  <p class="note">Try an empty name or a household size above 20. The budget sliders keep the minimum at or below the maximum.</p>
+
+  <h2>Brief fields</h2>
+  <table>
+    <thead><tr><th>Field</th><th>Rule</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td>Client name</td><td>Required, up to 120 characters</td><td></td></tr>
+      <tr><td>Household size</td><td>Whole number, 1 to 20</td><td></td></tr>
+      <tr><td>Lifestyle</td><td>Optional, up to 500 characters</td><td>Free text for v1</td></tr>
+      <tr><td>Zones wanted</td><td>Choose from the list</td><td>Patio or seating, Lawn, Vegetable beds, Flower beds, Play area, Pond or water feature, Fruit trees, Greenhouse</td></tr>
+      <tr><td>Budget range</td><td>Two-handle slider, 500 to 50,000 EUR in steps of 500; minimum not above maximum</td><td>Currency fixed to EUR</td></tr>
+      <tr><td>Maintenance tolerance</td><td>Five-step slider: very low, low, medium, high, very high</td><td>Stored as very_low, low, medium, high, very_high</td></tr>
+    </tbody>
+  </table>
+
+  <h2>API endpoints</h2>
+  <p class="muted">The sign-in rows are built but not used while SKIP_AUTH is on.</p>
+  <table>
+    <thead><tr><th>Method</th><th>Path</th><th>Purpose</th></tr></thead>
+    <tbody>
+      <tr><td>POST</td><td><code>/api/auth/login</code></td><td>Sign in, sets session cookie</td></tr>
+      <tr><td>POST</td><td><code>/api/auth/logout</code></td><td>End the session</td></tr>
+      <tr><td>GET</td><td><code>/api/auth/me</code></td><td>Current designer</td></tr>
+      <tr><td>GET</td><td><code>/api/briefs</code></td><td>List this designer's briefs</td></tr>
+      <tr><td>POST</td><td><code>/api/briefs</code></td><td>Create a brief</td></tr>
+      <tr><td>GET</td><td><code>/api/briefs/:id</code></td><td>Get one brief</td></tr>
+      <tr><td>PUT</td><td><code>/api/briefs/:id</code></td><td>Update a brief</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Decisions made</h2>
+  <ul>
+    <li>Budgets are in EUR only. BGN is excluded for v1.</li>
+    <li>Budget is a range slider from 500 to 50,000 EUR in steps of 500, with separate minimum and maximum handles.</li>
+    <li>Maintenance is a five-step slider, from very low to very high.</li>
+    <li>One designer role. Homeowners are handled outside the platform.</li>
+    <li>English UI. Bulgarian appears only for plant common names, next to Latin names.</li>
+    <li>Sign-in is skipped while you are the only user (<code>SKIP_AUTH=true</code>). The API refuses to start with it on in production.</li>
+  </ul>
+
+  <h2>Not done yet</h2>
+  <ul>
+    <li>Install packages, run migrations 001 and 002, and test the full flow against a real database.</li>
+    <li>"Save brief" fails in your browser. Not yet diagnosed. The form now shows "Cannot reach the server" when the API is down, and logs the full error to the console. The exact message is needed to finish this.</li>
+    <li>Sign-in: rate limiting, and switching it back on before anyone else uses the app.</li>
+    <li>HTTPS in production (the session cookie is marked Secure there).</li>
+    <li>Commit to GitHub, once you approve this review.</li>
+  </ul>
+
+  <h2>Next milestone</h2>
+  <p>The garden site: address lookup, boundary drawing, orientation, shade sources, and sun per zone.</p>
+</main>
+
+<script>
+(() => {
+  const ZONES = ["Patio or seating", "Lawn", "Vegetable beds", "Flower beds", "Play area", "Pond or water feature", "Fruit trees", "Greenhouse"];
+  const MAINT = ["very_low", "low", "medium", "high", "very_high"];
+  const MAINT_LABELS = ["Very low", "Low", "Medium", "High", "Very high"];
+  const BUDGET_MIN = 500, BUDGET_MAX = 50000, BUDGET_STEP = 500;
+  const pct = (v) => ((v - BUDGET_MIN) / (BUDGET_MAX - BUDGET_MIN)) * 100;
+  const euro = (v) => "€" + Number(v).toLocaleString("en-US");
+  const app = document.getElementById("app");
+
+  const state = {
+    screen: "list",
+    email: "",
+    briefs: [
+      { id: 1, clientName: "Ivanova family", householdSize: 4, lifestyle: "Entertains often in summer", zonesWanted: ["Patio or seating", "Lawn"], budgetMin: 4000, budgetMax: 9000, maintenanceTolerance: "low" },
+    ],
+    editing: null,
+    errors: [],
+  };
+
+  function h(html) { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content; }
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  function validate(data) {
+    const errors = [];
+    if (!data.clientName.trim()) errors.push("Client name is required.");
+    if (data.clientName.trim().length > 120) errors.push("Client name must be 120 characters or fewer.");
+    const hs = Number(data.householdSize);
+    if (!Number.isInteger(hs) || hs < 1 || hs > 20) errors.push("Household size must be a whole number from 1 to 20.");
+    if (data.lifestyle.length > 500) errors.push("Lifestyle notes must be 500 characters or fewer.");
+    const min = Number(data.budgetMin);
+    const max = Number(data.budgetMax);
+    const onGrid = (v) => Number.isInteger(v) && v >= BUDGET_MIN && v <= BUDGET_MAX && v % BUDGET_STEP === 0;
+    if (!onGrid(min) || !onGrid(max)) {
+      errors.push("Budget must be between 500 and 50,000 EUR, in steps of 500.");
+    } else if (min > max) {
+      errors.push("The minimum budget cannot be above the maximum budget.");
+    }
+    return { errors, value: { ...data, householdSize: hs, budgetMin: min, budgetMax: max } };
+  }
+
+  function render() {
+    app.innerHTML = "";
+    if (state.screen === "login") app.append(loginView());
+    else if (state.screen === "list") app.append(listView());
+    else app.append(formView());
+  }
+
+  function loginView() {
+    const frag = h(`
+      <header><div><strong>Garden Platform</strong><p>Designer sign-in</p></div></header>
+      <form class="card" id="login">
+        <label>Email<input type="email" name="email" required value="${esc(state.email)}" /></label>
+        <label>Password<input type="password" name="password" required /></label>
+        <div class="actions"><button type="submit">Sign in</button></div>
+      </form>`);
+    frag.querySelector("#login").addEventListener("submit", (e) => {
+      e.preventDefault();
+      state.email = new FormData(e.target).get("email");
+      state.screen = "list";
+      render();
+    });
+    return frag;
+  }
+
+  function listView() {
+    const frag = h(`
+      <header><div><strong>Garden Platform</strong><p>Client briefs</p></div></header>
+      <div class="toolbar"><h2>Client briefs</h2><button id="new">New brief</button></div>
+      <div id="items"></div>`);
+    frag.querySelector("#new").addEventListener("click", () => { state.editing = null; state.errors = []; state.screen = "form"; render(); });
+    const items = frag.querySelector("#items");
+    if (state.briefs.length === 0) items.append(h(`<p class="muted">No briefs yet.</p>`));
+    state.briefs.forEach((b) => {
+      const budget = b.budgetMin !== null && b.budgetMax !== null ? ` · budget ${euro(b.budgetMin)} to ${euro(b.budgetMax)}` : "";
+      const level = MAINT_LABELS[MAINT.indexOf(b.maintenanceTolerance)] ?? b.maintenanceTolerance;
+      const item = h(`<button class="brief-item"><strong>${esc(b.clientName)}</strong><span>${b.householdSize} in household · maintenance ${esc(level)}${esc(budget)}</span></button>`);
+      item.querySelector("button").addEventListener("click", () => { state.editing = b.id; state.errors = []; state.screen = "form"; render(); });
+      items.append(item);
+    });
+    return frag;
+  }
+
+  function formView() {
+    const b = state.briefs.find((x) => x.id === state.editing) ?? { clientName: "", householdSize: 2, lifestyle: "", zonesWanted: [], budgetMin: BUDGET_MIN, budgetMax: BUDGET_MAX, maintenanceTolerance: "medium" };
+    const bMin = Math.min(BUDGET_MAX, Math.max(BUDGET_MIN, b.budgetMin));
+    const bMax = Math.min(BUDGET_MAX, Math.max(bMin, b.budgetMax));
+    const maintIndex = Math.max(0, MAINT.indexOf(b.maintenanceTolerance));
+    const frag = h(`
+      <form class="card" id="brief">
+        <h2 style="border:none;margin:0;padding:0;font-size:1.1rem">${state.editing ? "Edit brief" : "New brief"}</h2>
+        ${state.errors.length ? `<div>${state.errors.map((e) => `<p class="error">${esc(e)}</p>`).join("")}</div>` : ""}
+        <label>Client name<input name="clientName" maxlength="120" value="${esc(b.clientName)}" /></label>
+        <label>Household size<input name="householdSize" type="number" min="1" max="20" value="${esc(b.householdSize)}" /></label>
+        <label>Lifestyle<textarea name="lifestyle" rows="3" maxlength="500" placeholder="Entertaining, children, pets, working from home…">${esc(b.lifestyle)}</textarea></label>
+        <fieldset><legend>Zones wanted</legend>
+          ${ZONES.map((z) => `<label class="check"><input type="checkbox" name="zones" value="${esc(z)}" ${b.zonesWanted.includes(z) ? "checked" : ""}/>${esc(z)}</label>`).join("")}
+        </fieldset>
+        <fieldset><legend>Budget range (EUR, from 500 to 50,000)</legend>
+          <div class="range-slider">
+            <div class="range-track"></div>
+            <div class="range-fill" id="fill"></div>
+            <input type="range" name="budgetMin" aria-label="Minimum budget" min="${BUDGET_MIN}" max="${BUDGET_MAX}" step="${BUDGET_STEP}" value="${bMin}" />
+            <input type="range" name="budgetMax" aria-label="Maximum budget" min="${BUDGET_MIN}" max="${BUDGET_MAX}" step="${BUDGET_STEP}" value="${bMax}" />
+          </div>
+          <p class="range-values" id="rangeText"></p>
+        </fieldset>
+        <fieldset><legend>Maintenance tolerance</legend>
+          <input type="range" class="single-slider" name="maintenanceTolerance" aria-label="Maintenance tolerance" min="0" max="4" step="1" value="${maintIndex}" />
+          <div class="scale-labels">${MAINT_LABELS.map((l, i) => `<span class="${i === maintIndex ? "active" : ""}">${l}</span>`).join("")}</div>
+        </fieldset>
+        <div class="actions">
+          <button type="button" class="secondary" id="cancel">Cancel</button>
+          <button type="submit">Save brief</button>
+        </div>
+      </form>`);
+    frag.querySelector("#cancel").addEventListener("click", () => { state.screen = "list"; render(); });
+
+    // Keep the minimum at or below the maximum, and move the highlighted track to match.
+    const minInput = frag.querySelector('input[name="budgetMin"]');
+    const maxInput = frag.querySelector('input[name="budgetMax"]');
+    const fill = frag.querySelector("#fill");
+    const rangeText = frag.querySelector("#rangeText");
+    const paintRange = () => {
+      const lo = Number(minInput.value), hi = Number(maxInput.value);
+      fill.style.left = pct(lo) + "%";
+      fill.style.width = (pct(hi) - pct(lo)) + "%";
+      rangeText.textContent = euro(lo) + " to " + euro(hi);
+    };
+    minInput.addEventListener("input", () => { if (Number(minInput.value) > Number(maxInput.value)) minInput.value = maxInput.value; paintRange(); });
+    maxInput.addEventListener("input", () => { if (Number(maxInput.value) < Number(minInput.value)) maxInput.value = minInput.value; paintRange(); });
+    paintRange();
+
+    frag.querySelector('input[name="maintenanceTolerance"]').addEventListener("input", (e) => {
+      const i = Number(e.target.value);
+      frag.querySelectorAll(".scale-labels span").forEach((s, j) => s.classList.toggle("active", j === i));
+    });
+
+    frag.querySelector("#brief").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const raw = {
+        clientName: fd.get("clientName") ?? "",
+        householdSize: fd.get("householdSize"),
+        lifestyle: fd.get("lifestyle") ?? "",
+        zonesWanted: fd.getAll("zones"),
+        budgetMin: fd.get("budgetMin"),
+        budgetMax: fd.get("budgetMax"),
+        maintenanceTolerance: MAINT[Number(fd.get("maintenanceTolerance"))],
+      };
+      const { errors, value } = validate(raw);
+      state.errors = errors;
+      if (errors.length) { render(); return; }
+      if (state.editing) Object.assign(b, value);
+      else state.briefs.unshift({ id: Date.now(), ...value });
+      state.screen = "list";
+      state.errors = [];
+      render();
+    });
+    return frag;
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>

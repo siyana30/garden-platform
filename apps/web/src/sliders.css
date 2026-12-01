@@ -1,0 +1,96 @@
+/* Budget range: two overlapping range inputs, only the thumbs take pointer events. */
+.range-slider {
+  position: relative;
+  height: 2.2rem;
+  margin-top: 0.4rem;
+}
+
+.range-slider input[type="range"] {
+  position: absolute;
+  left: 0;
+  top: 0.5rem;
+  width: 100%;
+  height: 1.2rem;
+  margin: 0;
+  background: none;
+  pointer-events: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.range-slider input[type="range"]::-webkit-slider-runnable-track {
+  background: transparent;
+  height: 4px;
+}
+
+.range-slider input[type="range"]::-moz-range-track {
+  background: transparent;
+}
+
+.range-slider input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  pointer-events: auto;
+  width: 20px;
+  height: 20px;
+  margin-top: -8px;
+  border-radius: 50%;
+  background: #2f6b3a;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 1px #2f6b3a;
+  cursor: pointer;
+}
+
+.range-slider input[type="range"]::-moz-range-thumb {
+  pointer-events: auto;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #2f6b3a;
+  border: 2px solid #ffffff;
+  cursor: pointer;
+}
+
+.range-track,
+.range-fill {
+  position: absolute;
+  top: 1.1rem;
+  height: 4px;
+  border-radius: 2px;
+}
+
+.range-track {
+  left: 0;
+  right: 0;
+  background: #d6ddd2;
+}
+
+.range-fill {
+  background: #2f6b3a;
+}
+
+.range-values {
+  margin: 0.2rem 0 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+/* Maintenance: one slider with five labelled steps. */
+.single-slider {
+  width: 100%;
+  accent-color: #2f6b3a;
+  margin: 0.4rem 0 0;
+}
+
+.scale-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.78rem;
+  color: #5b6a5e;
+  margin-top: 0.2rem;
+}
+
+.scale-labels .active {
+  color: #1d2a1f;
+  font-weight: 700;
+}
