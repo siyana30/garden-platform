@@ -107,7 +107,7 @@ export interface Site {
   files: SiteFile[];
 }
 
-// A scale answer from 1 to 5, or null for "not sure".
+// A slider answer: a percentage from 0 to 100, or null for "not sure".
 export type ScaleValue = number | null;
 
 export interface StyleRecommendation {

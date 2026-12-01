@@ -141,12 +141,13 @@ export function StylePage({ brief, onBack, onNext }: Props) {
 
       {error && <p className="error" role="alert">{error}</p>}
 
-      <section className="card plot-card">
-        <h3>Plot</h3>
+      <section className="card plot-card" aria-label="Plot at the location">
+        <h3>Plot{location ? ` at ${location}` : ""}</h3>
         <ScaleInput
           label="Soil"
           low="Sandy"
           high="Clay"
+          unit="clay"
           value={soil}
           disabled={loading}
           onChange={(value) => changeScale(setSoil, value)}
@@ -155,6 +156,7 @@ export function StylePage({ brief, onBack, onNext }: Props) {
           label="Vegetation density"
           low="Open"
           high="Dense"
+          unit="dense"
           value={density}
           disabled={loading}
           onChange={(value) => changeScale(setDensity, value)}
@@ -217,11 +219,12 @@ export function StylePage({ brief, onBack, onNext }: Props) {
   );
 }
 
-// A scale from 1 to 5 with "Not sure" (null). Unanswered counts as not sure.
+// A slider from 0% to 100%, with "Not sure" (null). Unanswered counts as not sure.
 function ScaleInput({
   label,
   low,
   high,
+  unit,
   value,
   disabled,
   onChange,
@@ -229,6 +232,7 @@ function ScaleInput({
   label: string;
   low: string;
   high: string;
+  unit: string;
   value: ScaleValue;
   disabled: boolean;
   onChange: (value: ScaleValue) => void;
@@ -237,33 +241,32 @@ function ScaleInput({
     <div className="scale">
       <div className="scale-head">
         <strong>{label}</strong>
-        <span className="muted">
-          {low} ↔ {high}
-        </span>
+        <span className="scale-value">{value === null ? "Not sure" : `${value}% ${unit}`}</span>
       </div>
-      <div className="scale-row" role="group" aria-label={label}>
-        {[1, 2, 3, 4, 5].map((step) => (
-          <button
-            type="button"
-            key={step}
-            className={`scale-step ${value === step ? "selected" : ""}`}
-            aria-pressed={value === step}
-            disabled={disabled}
-            onClick={() => onChange(step)}
-          >
-            {step}
-          </button>
-        ))}
-        <button
-          type="button"
-          className={`scale-unsure ${value === null ? "selected" : ""}`}
-          aria-pressed={value === null}
+      <div className="scale-slider">
+        <span className="scale-end">{low}</span>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={1}
+          value={value ?? 50}
           disabled={disabled}
-          onClick={() => onChange(null)}
-        >
-          Not sure
-        </button>
+          aria-label={`${label}: ${low} to ${high}`}
+          aria-valuetext={value === null ? "Not sure" : `${value}% ${unit}`}
+          onChange={(event) => onChange(Number(event.target.value))}
+        />
+        <span className="scale-end">{high}</span>
       </div>
+      <button
+        type="button"
+        className={`scale-unsure ${value === null ? "selected" : ""}`}
+        aria-pressed={value === null}
+        disabled={disabled}
+        onClick={() => onChange(null)}
+      >
+        Not sure
+      </button>
     </div>
   );
 }

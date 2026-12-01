@@ -172,8 +172,8 @@ export const TAG_EFFECTS: Record<string, Record<string, number>> = {
 };
 
 export interface PlotInputs {
-  soilTexture: number | null; // 1 sandy to 5 clay
-  vegetationDensity: number | null; // 1 open to 5 dense
+  soilPercent: number | null; // 0 sandy to 100 clay
+  densityPercent: number | null; // 0 open to 100 dense
 }
 
 export interface StyleRecommendation {
@@ -207,10 +207,14 @@ export function recommendStyles(
     if (coldIndex !== null) {
       fits.push(coldIndex <= profile.cold ? 1 : clamp01(1 - (coldIndex - profile.cold) * 2));
     }
-    if (plot.soilTexture !== null) fits.push(clamp01(1 - Math.abs(plot.soilTexture - profile.soil) / 4));
-    if (plot.vegetationDensity !== null) {
+    // The profile's soil value runs 1 (sandy) to 5 (clay); the slider gives 0 to 100%.
+    if (plot.soilPercent !== null) {
+      const soilScale = 1 + plot.soilPercent / 25;
+      fits.push(clamp01(1 - Math.abs(soilScale - profile.soil) / 4));
+    }
+    if (plot.densityPercent !== null) {
       // Shade is judged both ways: full sun hurts shade lovers, and dense shade hurts sun lovers.
-      const density = (plot.vegetationDensity - 1) / 4;
+      const density = plot.densityPercent / 100;
       fits.push(clamp01(1 - Math.abs(density - profile.shade) * 1.2));
     }
 

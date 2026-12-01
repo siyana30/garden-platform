@@ -58,11 +58,11 @@ interface SiteRow {
   vegetation_density: number | null;
 }
 
-// A scale answer is a whole number from 1 to 5, or null for "not sure".
-function parseScale(value: unknown): number | null {
+// A slider answer is a whole percentage from 0 to 100, or null for "not sure".
+function parsePercent(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
   const n = Number(value);
-  return Number.isInteger(n) && n >= 1 && n <= 5 ? n : null;
+  return Number.isInteger(n) && n >= 0 && n <= 100 ? n : null;
 }
 
 interface FileRow {
@@ -184,12 +184,12 @@ siteRouter.put(
   "/plot",
   route(async (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const soil = parseScale(body.soilTexture);
-    const density = parseScale(body.vegetationDensity);
+    const soil = parsePercent(body.soilTexture);
+    const density = parsePercent(body.vegetationDensity);
     const soilGiven = body.soilTexture !== null && body.soilTexture !== undefined && body.soilTexture !== "";
     const densityGiven = body.vegetationDensity !== null && body.vegetationDensity !== undefined && body.vegetationDensity !== "";
     if ((soilGiven && soil === null) || (densityGiven && density === null)) {
-      res.status(400).json({ error: "The scales run from 1 to 5." });
+      res.status(400).json({ error: "The plot values run from 0 to 100%." });
       return;
     }
     const result = await pool.query(
@@ -283,8 +283,8 @@ siteRouter.get(
       [res.locals.briefId],
     );
     const plot = {
-      soilTexture: parseScale(req.query.soilTexture),
-      vegetationDensity: parseScale(req.query.vegetationDensity),
+      soilPercent: parsePercent(req.query.soilTexture),
+      densityPercent: parsePercent(req.query.vegetationDensity),
     };
     res.json({ styles: recommendStyles(climate, plot, rows[0]?.lifestyle_tags ?? []) });
   }),
