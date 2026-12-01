@@ -11,6 +11,7 @@ import {
 } from "./api";
 import { BriefSummary } from "./BriefSummary";
 import { describeScale } from "./ScaleInput";
+import { displayName } from "./constants";
 import { GARDEN_STYLE_GROUPS, MAX_GARDEN_STYLES } from "./garden-styles";
 import "./style.css";
 
@@ -123,7 +124,7 @@ export function StylePage({ brief, onBack, onNext }: Props) {
   return (
     <section className="style-page">
       <div className="toolbar">
-        <h2>Style for {brief.clientName}</h2>
+        <h2>Style for {displayName(brief)}</h2>
         <button type="button" className="secondary" onClick={onBack}>
           Back to site map
         </button>

@@ -114,7 +114,7 @@ export function parseBrief(body: unknown): ParseResult {
   const errors: string[] = [];
 
   const clientName = typeof input.clientName === "string" ? input.clientName.trim() : "";
-  if (!clientName) errors.push("Client name is required.");
+  // Optional while the project is a draft; completing it requires a name.
   if (clientName.length > 120) errors.push("Client name must be 120 characters or fewer.");
 
   const householdSize = Number(input.householdSize);

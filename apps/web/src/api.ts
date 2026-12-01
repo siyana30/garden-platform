@@ -11,14 +11,27 @@ export interface Brief {
   budgetMax: number | null;
   currency: Currency;
   maintenanceTolerance: MaintenanceLevel;
+  status: ProjectStatus;
+  completedAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+// A project is a draft until it is completed on the overview step.
+export type ProjectStatus = "draft" | "complete";
+
+// One card on the overview: the brief plus where the project is and how far it has got.
+export interface ProjectSummary extends Brief {
+  placeName: string | null;
+  country: string | null;
+  hasLocation: boolean;
+  styleCount: number;
 }
 
 // What the form sends. Budgets are always set: the sliders start at the full 500 to 50,000 range.
 export type BriefInput = Omit<
   Brief,
-  "id" | "budgetMin" | "budgetMax" | "createdAt" | "updatedAt"
+  "id" | "budgetMin" | "budgetMax" | "status" | "completedAt" | "createdAt" | "updatedAt"
 > & {
   budgetMin: number;
   budgetMax: number;
@@ -72,7 +85,7 @@ export function logout(): Promise<{ ok: boolean }> {
   return request("/api/auth/logout", { method: "POST" });
 }
 
-export function listBriefs(): Promise<Brief[]> {
+export function listBriefs(): Promise<ProjectSummary[]> {
   return request("/api/briefs");
 }
 
@@ -239,4 +252,8 @@ export function saveStyles(briefId: string, styles: string[]): Promise<string[]>
     method: "PUT",
     body: JSON.stringify({ styles }),
   }).then((data) => data.styles);
+}
+
+export function completeBrief(id: string): Promise<Brief> {
+  return request(`/api/briefs/${id}/complete`, { method: "POST" });
 }

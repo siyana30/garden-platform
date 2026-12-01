@@ -89,11 +89,15 @@ export const LIFESTYLE_TAGS: readonly string[] = [
 
 // The platform's steps, in order. Only step 1 is built so far.
 export const PLATFORM_STEPS = [
-  { number: 1, name: "Client brief" },
+  { number: 1, name: "Brief" },
   { number: 2, name: "Site map" },
   { number: 3, name: "Style" },
   { number: 4, name: "Overview map" },
 ] as const;
+
+// Drafts may have no client name yet.
+export const UNTITLED_PROJECT = "Untitled project";
+export const displayName = (brief: { clientName: string }) => brief.clientName.trim() || UNTITLED_PROJECT;
 
 export const HOUSEHOLD_MIN = 1;
 export const HOUSEHOLD_MAX = 20;

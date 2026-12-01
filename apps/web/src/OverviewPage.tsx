@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { getSite, getStyles, type Brief, type Site } from "./api";
+import { completeBrief, getSite, getStyles, type Brief, type Site } from "./api";
 import { BriefSummary } from "./BriefSummary";
+import { displayName } from "./constants";
 import { LocationMap } from "./LocationMap";
 import "./overview.css";
 
@@ -11,14 +12,29 @@ function messageOf(err: unknown): string {
 interface Props {
   brief: Brief;
   onBack: () => void;
+  onCompleted: () => void;
 }
 
-// Step 4: the overview. Brief, location and chosen styles together, before the project is created.
-export function OverviewPage({ brief, onBack }: Props) {
+// Step 4: the overview. Brief, location and chosen styles together. Completing the project ends the flow.
+export function OverviewPage({ brief, onBack, onCompleted }: Props) {
   const [site, setSite] = useState<Site | null>(null);
   const [styles, setStyles] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [completing, setCompleting] = useState(false);
+
+  async function handleComplete() {
+    setError(null);
+    setCompleting(true);
+    try {
+      await completeBrief(brief.id);
+      onCompleted();
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : "Could not complete the project.");
+    } finally {
+      setCompleting(false);
+    }
+  }
 
   useEffect(() => {
     setLoading(true);
@@ -37,7 +53,7 @@ export function OverviewPage({ brief, onBack }: Props) {
   return (
     <section className="overview-page">
       <div className="toolbar">
-        <h2>Overview for {brief.clientName}</h2>
+        <h2>Overview for {displayName(brief)}</h2>
         <button type="button" className="secondary" onClick={onBack}>
           Back to styles
         </button>
@@ -73,7 +89,11 @@ export function OverviewPage({ brief, onBack }: Props) {
         )}
       </section>
 
-      <p className="muted small">Creating the project and opening the design tool is the next step.</p>
+      <div className="actions">
+        <button type="button" onClick={() => void handleComplete()} disabled={completing || loading}>
+          {completing ? "Completing…" : "Complete project"}
+        </button>
+      </div>
     </section>
   );
 }

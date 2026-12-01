@@ -16,6 +16,7 @@ import {
   type SiteFileKind,
 } from "./api";
 import { BriefSummary } from "./BriefSummary";
+import { displayName } from "./constants";
 import { LocationMap } from "./LocationMap";
 import { PlaceSearch } from "./PlaceSearch";
 import { ScaleInput } from "./ScaleInput";
@@ -233,7 +234,7 @@ export function SitePage({ brief, onBack, onNext }: Props) {
   return (
     <section className="site-page">
       <div className="toolbar">
-        <h2>Site map for {brief.clientName}</h2>
+        <h2>Site map for {displayName(brief)}</h2>
         <button type="button" className="secondary" onClick={onBack}>
           Back to briefs
         </button>

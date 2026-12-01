@@ -1,12 +1,12 @@
 import "./forms.css";
 import { useEffect, useState } from "react";
 import { me } from "./api";
-import { BriefsPage } from "./BriefsPage";
+import { ProjectFlow } from "./ProjectFlow";
 import { LoginForm } from "./LoginForm";
 
 type Designer = { email: string } | null;
 
-// Opens straight onto client briefs when the server is in single-user mode
+// Opens straight onto the projects when the server is in single-user mode
 // (SKIP_AUTH=true, which answers as the owner). Otherwise it asks for sign-in first.
 export function App() {
   // undefined while checking the session, null when signed out.
@@ -27,11 +27,10 @@ export function App() {
     <main className="app">
       <header className="app-header">
         <div>
-          <h1>Garden Platform</h1>
-          <p>Client briefs and site map</p>
+          <h1>Garden planning</h1>
         </div>
       </header>
-      <BriefsPage />
+      <ProjectFlow />
     </main>
   );
 }

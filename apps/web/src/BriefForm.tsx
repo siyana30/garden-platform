@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { ApiError, createBrief, updateBrief, type Brief, type BriefInput } from "./api";
 import { BudgetRangeSlider } from "./BudgetRangeSlider";
 import {
@@ -18,9 +18,9 @@ import "./sliders.css";
 
 interface Props {
   brief: Brief | null;
-  onSaved: () => void;
   onNext: (brief: Brief) => void;
-  onCancel: () => void;
+  // Lets the page save this brief before the user leaves through the step bar or the projects link.
+  flushRef: MutableRefObject<() => Promise<Brief | null>>;
 }
 
 const emptyForm: BriefInput = {
@@ -58,16 +58,96 @@ function toInput(brief: Brief): BriefInput {
   };
 }
 
-export function BriefForm({ brief, onSaved, onNext, onCancel }: Props) {
+export function BriefForm({ brief, onNext, flushRef }: Props) {
   const [form, setForm] = useState<BriefInput>(brief ? toInput(brief) : emptyForm);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<"idle" | "saving" | "saved">("idle");
   const errorRef = useRef<HTMLParagraphElement>(null);
+
+  // The brief is saved as the user types, so nothing is lost. The latest values and the saved
+  // project live in refs, so saves run one after another and always send what is current.
+  // The last saved values, so an untouched form is never saved (a new project starts empty).
+  const formRef = useRef(form);
+  const briefRef = useRef<Brief | null>(brief);
+  const savedSnapshot = useRef(JSON.stringify(brief ? toInput(brief) : emptyForm));
+  const queue = useRef<Promise<Brief | null>>(Promise.resolve(brief));
+  const timer = useRef<number | undefined>(undefined);
+
+  const isDirty = () => JSON.stringify(formRef.current) !== savedSnapshot.current;
 
   // Bring the message into view, so a problem near the top or bottom of the form is seen.
   useEffect(() => {
     if (error) errorRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [error]);
+
+  // Every change saves a moment later, once the user pauses.
+  useEffect(() => {
+    formRef.current = form;
+    if (!isDirty()) return;
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => void enqueue(false), 600);
+    // enqueue reads only refs, so it does not need to be a dependency.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form]);
+
+  // Leaving the page saves anything still pending.
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(timer.current);
+      if (isDirty()) void enqueue(false);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function persistOnce(): Promise<Brief | null> {
+    const payload = formRef.current;
+    const snapshot = JSON.stringify(payload);
+    setStatus("saving");
+    try {
+      const saved = briefRef.current
+        ? await updateBrief(briefRef.current.id, payload)
+        : await createBrief(payload);
+      briefRef.current = saved;
+      savedSnapshot.current = snapshot;
+      setStatus("saved");
+      setError(null);
+      return saved;
+    } catch (err) {
+      setStatus("idle");
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else if (err instanceof TypeError) {
+        // fetch() itself failed: the API is not reachable.
+        setError("Cannot reach the server. Check that the API is running.");
+      } else {
+        setError("Could not save the brief. Please try again.");
+      }
+      console.error("Save brief failed:", err);
+      return null;
+    }
+  }
+
+  // Queues a save behind any save still running. With force, it saves even when nothing changed,
+  // which is how a brand-new project gets created when the user moves on straight away.
+  function enqueue(force: boolean): Promise<Brief | null> {
+    queue.current = queue.current.then(() => (force || isDirty() ? persistOnce() : briefRef.current));
+    return queue.current;
+  }
+
+  // Waits for pending saves, then saves whatever is not saved yet.
+  async function flush(force: boolean): Promise<Brief | null> {
+    window.clearTimeout(timer.current);
+    return enqueue(force);
+  }
+
+  // Keep the page's handle pointing at this form's save.
+  flushRef.current = () => flush(false);
+
+  // Next step saves now, then opens the site map.
+  async function handleNext() {
+    const saved = await flush(true);
+    if (saved) onNext(saved);
+  }
 
   const update = <K extends keyof BriefInput>(key: K, value: BriefInput[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
@@ -90,51 +170,18 @@ export function BriefForm({ brief, onSaved, onNext, onCancel }: Props) {
     }));
   }
 
-  // Saves the brief and returns it, or returns null and shows the problem in the form.
-  async function saveBrief(): Promise<Brief | null> {
-    // Checked here, not by the browser, so every problem is shown in this form.
-    if (!form.clientName.trim()) {
-      setError("Client name is required.");
-      return null;
-    }
-    setError(null);
-    setSaving(true);
-    try {
-      return brief ? await updateBrief(brief.id, form) : await createBrief(form);
-    } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else if (err instanceof TypeError) {
-        // fetch() itself failed: the API is not reachable.
-        setError("Cannot reach the server. Check that the API is running on port 3001.");
-      } else {
-        setError("Could not save the brief. Please try again.");
-      }
-      console.error("Save brief failed:", err);
-      return null;
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (await saveBrief()) onSaved();
-  }
-
-  // Save first, so nothing typed is lost, then move on to the site map.
-  async function handleNext() {
-    const saved = await saveBrief();
-    if (saved) onNext(saved);
-  }
+  const saveLabel = status === "saving" ? "Saving…" : status === "saved" ? "All changes saved" : "";
 
   return (
-    <form className="card form" onSubmit={handleSubmit} noValidate>
-      <h2>{brief ? "Edit brief" : "New brief"}</h2>
+    <div className="card form">
+      <div className="toolbar">
+        <h2>Brief</h2>
+        <span className="muted small" role="status">{saveLabel}</span>
+      </div>
 
       <label>
         Client name
-        <input required maxLength={120} value={form.clientName} onChange={(e) => update("clientName", e.target.value)} />
+        <input maxLength={120} value={form.clientName} onChange={(e) => update("clientName", e.target.value)} />
       </label>
 
       <div className="field">
@@ -184,16 +231,10 @@ export function BriefForm({ brief, onSaved, onNext, onCancel }: Props) {
       )}
 
       <div className="actions form-footer">
-        <button type="button" className="secondary" onClick={onCancel}>
-          Cancel
-        </button>
-        <button type="submit" className="secondary" disabled={saving}>
-          {saving ? "Saving…" : "Save brief"}
-        </button>
-        <button type="button" disabled={saving} onClick={() => void handleNext()}>
+        <button type="button" onClick={() => void handleNext()} disabled={status === "saving"}>
           Next step: Site map →
         </button>
       </div>
-    </form>
+    </div>
   );
 }

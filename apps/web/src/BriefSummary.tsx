@@ -1,5 +1,5 @@
 import type { Brief } from "./api";
-import { formatEuro, MAINTENANCE_LABELS } from "./constants";
+import { displayName, formatEuro, MAINTENANCE_LABELS } from "./constants";
 
 interface Props {
   brief: Brief;
@@ -18,7 +18,7 @@ export function BriefSummary({ brief, location }: Props) {
   return (
     <section className="card brief-summary" aria-label="Brief summary">
       <div className="brief-summary-head">
-        <strong>{brief.clientName}</strong>
+        <strong>{displayName(brief)}</strong>
         {location && <span className="summary-location">Location: {location}</span>}
         <span className="muted">
           {brief.householdSize} in household · maintenance {MAINTENANCE_LABELS[brief.maintenanceTolerance]} · budget{" "}

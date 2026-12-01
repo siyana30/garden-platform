@@ -23,8 +23,18 @@ interface BriefRow {
   budget_max: number | null;
   currency: string;
   maintenance_tolerance: string;
+  status: string;
+  completed_at: Date | null;
   created_at: Date;
   updated_at: Date;
+}
+
+// The overview list also carries where the project is and how far it has got.
+interface ProjectRow extends BriefRow {
+  place_name: string | null;
+  country: string | null;
+  has_location: boolean;
+  style_count: number;
 }
 
 function toBrief(row: BriefRow) {
@@ -39,6 +49,8 @@ function toBrief(row: BriefRow) {
     budgetMax: row.budget_max,
     currency: row.currency,
     maintenanceTolerance: row.maintenance_tolerance,
+    status: row.status,
+    completedAt: row.completed_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -49,11 +61,25 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 briefsRouter.get(
   "/",
   route(async (_req, res) => {
-    const { rows } = await pool.query<BriefRow>(
-      "SELECT * FROM briefs WHERE designer_id = $1 ORDER BY updated_at DESC",
+    const { rows } = await pool.query<ProjectRow>(
+      `SELECT b.*, s.place_name, s.country,
+         COALESCE(s.latitude IS NOT NULL, false) AS has_location,
+         (SELECT count(*)::int FROM brief_styles bs WHERE bs.brief_id = b.id) AS style_count
+       FROM briefs b
+       LEFT JOIN sites s ON s.brief_id = b.id
+       WHERE b.designer_id = $1
+       ORDER BY b.updated_at DESC`,
       [res.locals.designerId],
     );
-    res.json(rows.map(toBrief));
+    res.json(
+      rows.map((row) => ({
+        ...toBrief(row),
+        placeName: row.place_name,
+        country: row.country,
+        hasLocation: row.has_location,
+        styleCount: row.style_count,
+      })),
+    );
   }),
 );
 
@@ -147,5 +173,45 @@ briefsRouter.put(
       return;
     }
     res.json(toBrief(rows[0]));
+  }),
+);
+
+// Completing a project needs everything the four steps collect: a name, a location and a style.
+briefsRouter.post(
+  "/:id/complete",
+  route(async (req, res) => {
+    const id = String(req.params.id);
+    if (!UUID.test(id)) {
+      res.status(404).json({ error: "Project not found." });
+      return;
+    }
+    const { rows } = await pool.query<{ client_name: string; has_location: boolean; style_count: number }>(
+      `SELECT b.client_name,
+         COALESCE(s.latitude IS NOT NULL, false) AS has_location,
+         (SELECT count(*)::int FROM brief_styles bs WHERE bs.brief_id = b.id) AS style_count
+       FROM briefs b
+       LEFT JOIN sites s ON s.brief_id = b.id
+       WHERE b.id = $1 AND b.designer_id = $2`,
+      [id, res.locals.designerId],
+    );
+    if (rows.length === 0) {
+      res.status(404).json({ error: "Project not found." });
+      return;
+    }
+    const problems: string[] = [];
+    if (!rows[0].client_name.trim()) problems.push("Add a client name in the brief first.");
+    if (!rows[0].has_location) problems.push("Choose the location on the site map first.");
+    if (rows[0].style_count === 0) problems.push("Choose at least one garden style first.");
+    if (problems.length > 0) {
+      res.status(400).json({ errors: problems });
+      return;
+    }
+    const updated = await pool.query<BriefRow>(
+      `UPDATE briefs SET status = 'complete', completed_at = now(), updated_at = now()
+       WHERE id = $1 AND designer_id = $2
+       RETURNING *`,
+      [id, res.locals.designerId],
+    );
+    res.json(toBrief(updated.rows[0]));
   }),
 );
