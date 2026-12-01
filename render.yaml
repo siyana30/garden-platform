@@ -1,0 +1,41 @@
+# Render Blueprint: one free web service (API + built web app) and one free PostgreSQL database.
+# Free databases expire after 30 days and are deleted 14 days later unless upgraded.
+services:
+  - type: web
+    name: garden-platform
+    runtime: node
+    plan: free
+    region: frankfurt
+    healthCheckPath: /health
+    buildCommand: >-
+      npm install --prefix apps/api &&
+      npm install --prefix apps/web &&
+      npm run build --prefix apps/api &&
+      npm run build --prefix apps/web
+    startCommand: >-
+      cd apps/api &&
+      node dist/migrate.js &&
+      node dist/create-designer.js "$DESIGNER_EMAIL" &&
+      node dist/index.js
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: SKIP_AUTH
+        value: "false"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: garden-db
+          property: connectionString
+      - key: DESIGNER_EMAIL
+        sync: false
+      - key: DESIGNER_PASSWORD
+        sync: false
+      - key: VITE_CARTO_API_KEY
+        sync: false
+
+databases:
+  - name: garden-db
+    plan: free
+    region: frankfurt

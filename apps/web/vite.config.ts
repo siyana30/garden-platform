@@ -3,6 +3,8 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   plugins: [react()],
+  // Read the shared .env in the repo root, so VITE_ settings are found.
+  envDir: "../..",
   server: {
     port: 5173,
     proxy: {

@@ -10,13 +10,19 @@ const BULGARIA: L.LatLngBoundsExpression = [
 ];
 const PLACE_ZOOM = 13;
 
+// CARTO Voyager basemap. Requires a free API key (VITE_CARTO_API_KEY in .env).
+// Attribution must stay visible: OpenStreetMap data and CARTO tiles.
+const TILE_URL = `https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key=${import.meta.env.VITE_CARTO_API_KEY ?? ""}`;
+const ATTRIBUTION =
+  '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> © <a href="https://carto.com/attribution/">CARTO</a>';
+
 interface Props {
   latitude: number | null;
   longitude: number | null;
   label: string;
 }
 
-// OpenStreetMap map. It opens on Bulgaria and zooms to the chosen place.
+// Map on CARTO basemap tiles. It opens on Bulgaria and zooms to the chosen place.
 export function LocationMap({ latitude, longitude, label }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -26,9 +32,10 @@ export function LocationMap({ latitude, longitude, label }: Props) {
   useEffect(() => {
     if (!containerRef.current) return;
     const map = L.map(containerRef.current, { zoomControl: true, attributionControl: true });
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    L.tileLayer(TILE_URL, {
+      maxNativeZoom: 18,
       maxZoom: 19,
-      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      attribution: ATTRIBUTION,
     }).addTo(map);
     map.fitBounds(BULGARIA);
     mapRef.current = map;

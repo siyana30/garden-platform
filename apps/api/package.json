@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx watch --env-file=../../.env src/index.ts",
     "build": "tsc -p tsconfig.json",
-    "start": "node --env-file=../../.env dist/index.js",
+    "start": "node dist/index.js",
     "db:migrate": "tsx --env-file=../../.env src/migrate.ts",
     "create-designer": "tsx --env-file=../../.env src/create-designer.ts"
   },

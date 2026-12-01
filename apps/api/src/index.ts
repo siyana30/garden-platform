@@ -1,4 +1,7 @@
 import express from "express";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { authRouter } from "./routes/auth.js";
 import { briefsRouter } from "./routes/briefs.js";
 import { geoRouter, siteRouter } from "./routes/sites.js";
@@ -21,6 +24,16 @@ app.use("/api/auth", authRouter);
 app.use("/api/briefs/:briefId/site", siteRouter);
 app.use("/api/briefs", briefsRouter);
 app.use("/api/geo", geoRouter);
+
+// In production the API also serves the built web app (apps/web/dist), so one
+// address covers both. Any other path gets index.html, for the browser to handle.
+const webDist = fileURLToPath(new URL("../../web/dist/", import.meta.url));
+if (existsSync(webDist)) {
+  app.use(express.static(webDist));
+  app.get(/^\/(?!api\/|health).*/, (_req, res) => {
+    res.sendFile(path.join(webDist, "index.html"));
+  });
+}
 
 // Malformed JSON from the client is a 400, not a server error.
 app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {

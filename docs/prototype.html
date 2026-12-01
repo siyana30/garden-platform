@@ -120,6 +120,8 @@
   const MAINT_LABELS = ["Very low", "Low", "Medium", "High", "Very high"];
   const BUDGET_MIN = 500, BUDGET_MAX = 50000, BUDGET_STEP = 500;
   const BULGARIA_BOUNDS = [[41.23, 22.35], [44.23, 28.62]];
+  // CARTO basemap key (free): request one at https://carto.com/basemaps/apikey and paste it here.
+  const CARTO_KEY = "PASTE_YOUR_CARTO_KEY_HERE";
   const pct = (v) => ((v - BUDGET_MIN) / (BUDGET_MAX - BUDGET_MIN)) * 100;
   const euro = (v) => "€" + Number(v).toLocaleString("en-US");
   const app = document.getElementById("app");
@@ -439,9 +441,10 @@
       const el = root.querySelector("#map");
       if (!el || typeof L === "undefined") return;
       map = L.map(el);
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      L.tileLayer(`https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key=${CARTO_KEY}`, {
+        maxNativeZoom: 18,
         maxZoom: 19,
-        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> © <a href="https://carto.com/attribution/">CARTO</a>',
       }).addTo(map);
       map.fitBounds(BULGARIA_BOUNDS);
       updateMap();
