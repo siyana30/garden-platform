@@ -164,3 +164,22 @@
   border: 0;
   border-radius: 8px;
 }
+
+/* What we already know: climate figures under the map, inside the location card. */
+.site-known {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-top: 0.4rem;
+}
+
+.site-known h4 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.fact-note {
+  margin: 0.15rem 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}

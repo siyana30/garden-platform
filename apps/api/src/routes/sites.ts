@@ -8,7 +8,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
 const KINDS = ["sketch", "cadastral", "other"] as const;
 const CLIMATE_FROM = "2015-01-01";
-const CLIMATE_TO = "2024-12-31";
+// The archive lags a few days behind real time, so the record ends a week ago.
+const climateTo = () => new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
 
 type Handler = (req: Request, res: Response) => Promise<void>;
 const route = (handler: Handler) => (req: Request, res: Response, next: NextFunction) => {
@@ -154,8 +155,9 @@ siteRouter.get(
     const url =
       "https://archive-api.open-meteo.com/v1/archive" +
       `?latitude=${site.latitude}&longitude=${site.longitude}` +
-      `&start_date=${CLIMATE_FROM}&end_date=${CLIMATE_TO}` +
-      "&daily=temperature_2m_min,temperature_2m_mean,precipitation_sum&timezone=auto";
+      `&start_date=${CLIMATE_FROM}&end_date=${climateTo()}` +
+      "&daily=temperature_2m_min,temperature_2m_mean,temperature_2m_max,precipitation_sum," +
+      "sunshine_duration,et0_fao_evapotranspiration&timezone=auto";
 
     let daily: DailyRecords | undefined;
     try {

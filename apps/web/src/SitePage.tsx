@@ -31,6 +31,39 @@ function messageOf(err: unknown): string {
 
 const show = (value: number | null, unit: string) => (value === null ? "No data" : `${value} ${unit}`);
 
+// The climate figures as cards: label, value and a short note where one helps.
+function siteFacts(c: Climate): { label: string; value: string; note?: string }[] {
+  const dryRecord =
+    c.longestDrySpellDays !== null && c.longestDrySpellYear !== null
+      ? `Record: ${c.longestDrySpellDays} days without rain, in ${c.longestDrySpellYear}`
+      : undefined;
+  return [
+    { label: "USDA zone (estimate)", value: c.usdaZoneEstimate ?? "No data" },
+    { label: "Average coldest night", value: show(c.averageColdestNightC, "°C") },
+    { label: "Mean annual temperature", value: show(c.meanAnnualTemperatureC, "°C") },
+    { label: "Average annual rainfall", value: show(c.averageAnnualPrecipitationMm, "mm") },
+    { label: "Typical longest dry spell", value: show(c.averageLongestDrySpellDays, "days"), note: dryRecord },
+    {
+      label: "Summer rainfall (June to August)",
+      value: show(c.averageSummerRainMm, "mm"),
+      note: c.summerRainSharePct !== null ? `About ${c.summerRainSharePct}% of the year's rain` : undefined,
+    },
+    {
+      label: "Summer plant water loss",
+      value: show(c.averageSummerEvaporationMm, "mm"),
+      note:
+        c.averageSummerWaterDeficitMm !== null
+          ? `About ${c.averageSummerWaterDeficitMm} mm not covered by rain`
+          : undefined,
+    },
+    { label: "Days above 30 °C", value: show(c.averageHotDaysPerYear, "a year") },
+    { label: "Last spring frost", value: c.typicalLastSpringFrost ?? "No data", note: "Typical date" },
+    { label: "First autumn frost", value: c.typicalFirstAutumnFrost ?? "No data", note: "Typical date" },
+    { label: "Frost-free days", value: show(c.averageFrostFreeDays, "days") },
+    { label: "Sunshine", value: show(c.averageSunshineHoursPerYear, "hours a year") },
+  ];
+}
+
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
@@ -185,43 +218,38 @@ export function SitePage({ brief, onBack, onNext }: Props) {
           </p>
         )}
 
-      </div>
-
-      <div className="card site-card">
-        <h3>2. What we already know</h3>
-        {!hasLocation && <p className="muted">Choose a location to see what is known about it.</p>}
-        {hasLocation && climateError && <p className="error">{climateError}</p>}
-        {hasLocation && !climate && !climateError && <p className="muted">Loading weather history…</p>}
-        {hasLocation && climate && (
-          <>
-            <dl className="site-facts">
-              <div>
-                <dt>USDA zone (estimate)</dt>
-                <dd>{climate.usdaZoneEstimate ?? "No data"}</dd>
-              </div>
-              <div>
-                <dt>Average coldest night</dt>
-                <dd>{show(climate.averageColdestNightC, "°C")}</dd>
-              </div>
-              <div>
-                <dt>Mean annual temperature</dt>
-                <dd>{show(climate.meanAnnualTemperatureC, "°C")}</dd>
-              </div>
-              <div>
-                <dt>Average annual rainfall</dt>
-                <dd>{show(climate.averageAnnualPrecipitationMm, "mm")}</dd>
-              </div>
-            </dl>
-            <p className="muted small">
-              Based on {climate.yearsCounted} full years of weather records, {climate.fromYear} to {climate.toYear}.{" "}
-              {climate.source}
-            </p>
-          </>
+        {hasLocation && (
+          <div className="site-known">
+            <h4>What we already know</h4>
+            {climateError && <p className="error">{climateError}</p>}
+            {!climate && !climateError && <p className="muted">Loading weather history…</p>}
+            {climate && (
+              <>
+                <dl className="site-facts">
+                  {siteFacts(climate).map((fact) => (
+                    <div key={fact.label}>
+                      <dt>{fact.label}</dt>
+                      <dd>{fact.value}</dd>
+                      {fact.note && <p className="fact-note">{fact.note}</p>}
+                    </div>
+                  ))}
+                </dl>
+                <p className="muted small">
+                  Based on {climate.yearsCounted} full years of weather records, {climate.fromYear} to {climate.toYear}.{" "}
+                  {climate.source} Data from{" "}
+                  <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">
+                    Open-Meteo
+                  </a>{" "}
+                  (CC BY 4.0).
+                </p>
+              </>
+            )}
+          </div>
         )}
       </div>
 
       <div className="card site-card">
-        <h3>3. Sketches and cadastral maps</h3>
+        <h3>2. Sketches and cadastral maps</h3>
         <p className="muted small">
           Upload a hand sketch, a cadastral extract or any site plan (PDF, PNG, JPEG or WebP, up to {MAX_MB} MB).
           These become the starting point for the site map.

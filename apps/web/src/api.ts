@@ -113,6 +113,18 @@ export interface Climate {
   averageColdestNightC: number | null;
   averageAnnualPrecipitationMm: number | null;
   usdaZoneEstimate: string | null;
+  averageHotDaysPerYear: number | null;
+  typicalLastSpringFrost: string | null;
+  typicalFirstAutumnFrost: string | null;
+  averageFrostFreeDays: number | null;
+  averageLongestDrySpellDays: number | null;
+  longestDrySpellDays: number | null;
+  longestDrySpellYear: number | null;
+  averageSummerRainMm: number | null;
+  summerRainSharePct: number | null;
+  averageSummerEvaporationMm: number | null;
+  averageSummerWaterDeficitMm: number | null;
+  averageSunshineHoursPerYear: number | null;
   source: string;
 }
 

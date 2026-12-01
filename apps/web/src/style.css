@@ -53,8 +53,9 @@
   color: #ffffff;
 }
 
+/* Selected: white text on green, the same as the selected chips on the brief. */
 .style-option.selected span {
-  color: #e4efe6;
+  color: #ffffff;
 }
 
 .style-option:disabled {
