@@ -106,6 +106,23 @@ siteRouter.get(
   }),
 );
 
+// Height above sea level from the Copernicus 90 m terrain model (via Open-Meteo).
+// Returns null if the lookup fails, so saving the location never depends on it.
+async function elevationAt(latitude: number, longitude: number): Promise<number | null> {
+  try {
+    const upstream = await fetch(
+      `https://api.open-meteo.com/v1/elevation?latitude=${latitude}&longitude=${longitude}`,
+    );
+    if (!upstream.ok) return null;
+    const data = (await upstream.json()) as { elevation?: unknown[] };
+    const value = data.elevation?.[0];
+    return typeof value === "number" && Number.isFinite(value) ? Math.round(value) : null;
+  } catch (err) {
+    console.error("Elevation lookup failed:", err);
+    return null;
+  }
+}
+
 siteRouter.put(
   "/",
   route(async (req, res) => {
@@ -127,13 +144,15 @@ siteRouter.put(
       return;
     }
 
+    const storedElevation = elevation ?? (await elevationAt(latitude, longitude));
+
     await pool.query(
       `INSERT INTO sites (brief_id, place_name, country, latitude, longitude, elevation_m)
        VALUES ($1, $2, $3, $4, $5, $6)
        ON CONFLICT (brief_id) DO UPDATE SET place_name = EXCLUDED.place_name, country = EXCLUDED.country,
          latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude, elevation_m = EXCLUDED.elevation_m,
          updated_at = now()`,
-      [res.locals.briefId, placeName, country, latitude, longitude, elevation],
+      [res.locals.briefId, placeName, country, latitude, longitude, storedElevation],
     );
     res.json(await loadSite(res.locals.briefId));
   }),
@@ -176,7 +195,7 @@ siteRouter.get(
 
     res.json({
       ...summarizeClimate(daily),
-      source: "Open-Meteo historical weather (ERA5 reanalysis). Estimates, not a survey.",
+      source: "Weather history: Open-Meteo (ERA5 reanalysis). Estimates, not a survey.",
     });
   }),
 );

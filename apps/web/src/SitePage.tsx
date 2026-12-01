@@ -32,12 +32,13 @@ function messageOf(err: unknown): string {
 const show = (value: number | null, unit: string) => (value === null ? "No data" : `${value} ${unit}`);
 
 // The climate figures as cards: label, value and a short note where one helps.
-function siteFacts(c: Climate): { label: string; value: string; note?: string }[] {
+function siteFacts(c: Climate, elevationM: number | null): { label: string; value: string; note?: string }[] {
   const dryRecord =
     c.longestDrySpellDays !== null && c.longestDrySpellYear !== null
       ? `Record: ${c.longestDrySpellDays} days without rain, in ${c.longestDrySpellYear}`
       : undefined;
   return [
+    { label: "Height above sea level", value: show(elevationM, "m") },
     { label: "USDA zone (estimate)", value: c.usdaZoneEstimate ?? "No data" },
     { label: "Average coldest night", value: show(c.averageColdestNightC, "°C") },
     { label: "Mean annual temperature", value: show(c.meanAnnualTemperatureC, "°C") },
@@ -46,19 +47,17 @@ function siteFacts(c: Climate): { label: string; value: string; note?: string }[
     {
       label: "Summer rainfall (June to August)",
       value: show(c.averageSummerRainMm, "mm"),
-      note: c.summerRainSharePct !== null ? `About ${c.summerRainSharePct}% of the year's rain` : undefined,
+      note: c.summerRainSharePct !== null ? `${c.summerRainSharePct}% of the year's rain` : undefined,
     },
     {
       label: "Summer plant water loss",
       value: show(c.averageSummerEvaporationMm, "mm"),
       note:
-        c.averageSummerWaterDeficitMm !== null
-          ? `About ${c.averageSummerWaterDeficitMm} mm not covered by rain`
-          : undefined,
+        c.averageSummerWaterDeficitMm !== null ? `${c.averageSummerWaterDeficitMm} mm not covered by rain` : undefined,
     },
     { label: "Days above 30 °C", value: show(c.averageHotDaysPerYear, "a year") },
-    { label: "Last spring frost", value: c.typicalLastSpringFrost ?? "No data", note: "Typical date" },
-    { label: "First autumn frost", value: c.typicalFirstAutumnFrost ?? "No data", note: "Typical date" },
+    { label: "Last spring frost", value: c.typicalLastSpringFrost ?? "No data" },
+    { label: "First autumn frost", value: c.typicalFirstAutumnFrost ?? "No data" },
     { label: "Frost-free days", value: show(c.averageFrostFreeDays, "days") },
     { label: "Sunshine", value: show(c.averageSunshineHoursPerYear, "hours a year") },
   ];
@@ -226,7 +225,7 @@ export function SitePage({ brief, onBack, onNext }: Props) {
             {climate && (
               <>
                 <dl className="site-facts">
-                  {siteFacts(climate).map((fact) => (
+                  {siteFacts(climate, site?.elevationM ?? null).map((fact) => (
                     <div key={fact.label}>
                       <dt>{fact.label}</dt>
                       <dd>{fact.value}</dd>
@@ -236,7 +235,7 @@ export function SitePage({ brief, onBack, onNext }: Props) {
                 </dl>
                 <p className="muted small">
                   Based on {climate.yearsCounted} full years of weather records, {climate.fromYear} to {climate.toYear}.{" "}
-                  {climate.source} Data from{" "}
+                  {climate.source} Height from Copernicus DEM. Data from{" "}
                   <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">
                     Open-Meteo
                   </a>{" "}
