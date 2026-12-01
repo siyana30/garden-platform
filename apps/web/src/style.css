@@ -47,14 +47,16 @@
   font-size: 0.85rem;
 }
 
-.style-option.selected {
+/* Selected: green tile with white text, the same as the selected chips on the brief.
+   The longer selector outranks the base button and card rules. */
+.style-group .style-option.selected {
   background: var(--green);
   border-color: var(--green);
   color: #ffffff;
 }
 
-/* Selected: white text on green, the same as the selected chips on the brief. */
-.style-option.selected span {
+.style-group .style-option.selected strong,
+.style-group .style-option.selected span {
   color: #ffffff;
 }
 

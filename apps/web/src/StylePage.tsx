@@ -11,10 +11,11 @@ function messageOf(err: unknown): string {
 interface Props {
   brief: Brief;
   onBack: () => void;
+  onNext: () => void;
 }
 
 // Step 3: choose up to five garden styles for the client. The brief and location stay at the top.
-export function StylePage({ brief, onBack }: Props) {
+export function StylePage({ brief, onBack, onNext }: Props) {
   const [site, setSite] = useState<Site | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -48,6 +49,20 @@ export function StylePage({ brief, onBack }: Props) {
     try {
       setSelected(await saveStyles(brief.id, selected));
       setSaved(true);
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // Next step saves the styles, then opens the overview.
+  async function handleNext() {
+    setError(null);
+    setSaving(true);
+    try {
+      setSelected(await saveStyles(brief.id, selected));
+      onNext();
     } catch (err) {
       setError(messageOf(err));
     } finally {
@@ -102,8 +117,11 @@ export function StylePage({ brief, onBack }: Props) {
 
       <div className="actions">
         {saved && <span className="muted">Saved</span>}
-        <button type="button" onClick={() => void handleSave()} disabled={loading || saving}>
+        <button type="button" className="secondary" onClick={() => void handleSave()} disabled={loading || saving}>
           {saving ? "Saving…" : "Save styles"}
+        </button>
+        <button type="button" onClick={() => void handleNext()} disabled={loading || saving}>
+          Next step: Overview map →
         </button>
       </div>
     </section>
