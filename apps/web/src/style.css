@@ -31,7 +31,7 @@
   border: 1px solid #c4cdbf;
   border-radius: 10px;
   background: #ffffff;
-  color: var(--ink);
+  color: #1d2a1f;
   text-align: left;
   font: inherit;
   font-size: 0.9rem;
@@ -43,15 +43,15 @@
 }
 
 .style-option span {
-  color: var(--muted);
+  color: #5b6a5e;
   font-size: 0.85rem;
 }
 
 /* Selected: green tile with white text, the same as the selected chips on the brief.
    The longer selector outranks the base button and card rules. */
 .style-group .style-option.selected {
-  background: var(--green);
-  border-color: var(--green);
+  background: #2f6b3a;
+  border-color: #2f6b3a;
   color: #ffffff;
 }
 
