@@ -1,40 +1,142 @@
-/* The plan page takes the full width of the window. */
-.app:has(.plan-page) { max-width: none; }
-
-.plan-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  gap: 1rem;
-  align-items: start;
+/* The plan fills the window, like a map. */
+.plan-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: #e9eee6;
+  overflow: hidden;
 }
 
-.plan-stage { padding: 0.5rem; min-height: 60vh; }
+.plan-map { position: absolute; inset: 0; touch-action: none; user-select: none; }
 
-.plan-canvas {
-  width: 100%;
-  height: auto;
-  display: block;
-  background: #f5f7f2;
-  cursor: default;
-}
-
-.plan-canvas-active { cursor: crosshair; }
+.plan-svg { display: block; }
 
 .plan-label { fill: #1d2a1f; paint-order: stroke; stroke: #ffffff; stroke-width: 3px; }
 .plan-length { fill: #2f6b3a; font-weight: 600; paint-order: stroke; stroke: #ffffff; stroke-width: 3px; }
 
-.plan-side { display: flex; flex-direction: column; gap: 0.75rem; }
-.plan-side h3 { margin: 0 0 0.4rem; }
-.plan-side .card { padding: 0.9rem; }
+/* Floating panels over the map */
+.plan-top-left {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.9rem 1rem;
+  max-width: 360px;
+  z-index: 2;
+}
+.plan-title { display: flex; flex-direction: column; gap: 0.15rem; }
+.plan-title strong { font-size: 1.1rem; }
+.plan-title-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 
-.plan-row { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin: 0.4rem 0; }
-.plan-row input[type="text"] { flex: 1; min-width: 7rem; }
+.plan-zoom {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.5rem;
+  z-index: 2;
+}
+.plan-zoom-value { min-width: 3.5rem; text-align: center; font-variant-numeric: tabular-nums; }
 
-.plan-shape-list { list-style: none; padding: 0; margin: 0.6rem 0 0; display: flex; flex-direction: column; gap: 0.4rem; }
-.plan-shape-list li { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.plan-inspector {
+  position: absolute;
+  top: 110px;
+  right: 16px;
+  width: 300px;
+  max-height: calc(100vh - 260px);
+  overflow: auto;
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  z-index: 2;
+}
+.plan-inspector h3 { margin: 0.3rem 0 0; font-size: 1rem; }
+.plan-inspector p { margin: 0; }
 
-.plan-actions { align-items: center; }
+.plan-field { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.9rem; }
+.plan-row { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+.plan-row input[type="text"] { flex: 1; min-width: 6rem; }
+
+.plan-shape-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.3rem; }
+.plan-list-item {
+  width: 100%;
+  text-align: left;
+  background: #f5f7f2;
+  border: 1px solid #c4cdbf;
+  border-radius: 8px;
+  padding: 0.35rem 0.6rem;
+  font: inherit;
+  cursor: pointer;
+}
+
+.plan-error { position: absolute; top: 110px; left: 16px; max-width: 360px; z-index: 3; margin: 0; background: #ffffff; padding: 0.5rem 0.75rem; border-radius: 8px; }
+
+/* Icon buttons */
+.plan-icon {
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid #c4cdbf;
+  border-radius: 8px;
+  color: #1d2a1f;
+  cursor: pointer;
+  padding: 0;
+}
+.plan-text-btn {
+  background: transparent;
+  border: 1px solid #c4cdbf;
+  border-radius: 8px;
+  padding: 0.3rem 0.6rem;
+  font: inherit;
+  color: #1d2a1f;
+  cursor: pointer;
+}
+
+/* Bottom toolbar */
+.plan-toolbar {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px;
+  background: #ffffff;
+  border-radius: 16px;
+  box-shadow: 0 6px 24px rgba(29, 42, 31, 0.18);
+  z-index: 2;
+  max-width: calc(100vw - 32px);
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.plan-tool {
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: 10px;
+  color: #1d2a1f;
+  cursor: pointer;
+}
+.plan-tool:hover { background: #f1f6ef; }
+.plan-tool.active { background: #2f6b3a; color: #ffffff; }
+
+.plan-divider { width: 1px; height: 28px; background: #c4cdbf; margin: 0 6px; }
 
 @media (max-width: 900px) {
-  .plan-layout { grid-template-columns: 1fr; }
+  .plan-inspector { width: auto; left: 16px; right: 16px; top: auto; bottom: 90px; max-height: 40vh; }
+  .plan-zoom { top: auto; bottom: 16px; right: 16px; }
 }

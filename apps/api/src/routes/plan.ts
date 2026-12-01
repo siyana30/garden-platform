@@ -23,26 +23,37 @@ interface ShapeRow {
   kind: string;
   label: string;
   points: [number, number][];
+  radius_m: number | null;
 }
 
 interface SiteScaleRow {
   plan_base_file_id: string | null;
   plan_metres_per_pixel: number | null;
+  plan_canvas_width: number | null;
+  plan_canvas_height: number | null;
 }
+
+const optionalPixels = (value: unknown): number | null | "invalid" => {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1 && n <= 20000 ? n : "invalid";
+};
 
 async function loadPlan(briefId: string) {
   const { rows: siteRows } = await pool.query<SiteScaleRow>(
-    "SELECT plan_base_file_id, plan_metres_per_pixel FROM sites WHERE brief_id = $1",
+    "SELECT plan_base_file_id, plan_metres_per_pixel, plan_canvas_width, plan_canvas_height FROM sites WHERE brief_id = $1",
     [briefId],
   );
   const { rows: shapes } = await pool.query<ShapeRow>(
-    "SELECT id, kind, label, points FROM plan_shapes WHERE brief_id = $1 ORDER BY position",
+    "SELECT id, kind, label, points, radius_m FROM plan_shapes WHERE brief_id = $1 ORDER BY position",
     [briefId],
   );
   return {
     baseFileId: siteRows[0]?.plan_base_file_id ?? null,
     metresPerPixel: siteRows[0]?.plan_metres_per_pixel ?? null,
-    shapes: shapes.map((s) => ({ id: s.id, kind: s.kind, label: s.label, points: s.points })),
+    canvasWidth: siteRows[0]?.plan_canvas_width ?? null,
+    canvasHeight: siteRows[0]?.plan_canvas_height ?? null,
+    shapes: shapes.map((s) => ({ id: s.id, kind: s.kind, label: s.label, points: s.points, radiusM: s.radius_m })),
   };
 }
 
@@ -70,6 +81,12 @@ planRouter.put(
       res.status(400).json({ error: "The scale must be a positive distance per pixel." });
       return;
     }
+    const width = optionalPixels(body.canvasWidth);
+    const height = optionalPixels(body.canvasHeight);
+    if (width === "invalid" || height === "invalid") {
+      res.status(400).json({ error: "The plan size must be a whole number of pixels." });
+      return;
+    }
     if (baseFileId !== null) {
       const { rows } = await pool.query("SELECT 1 FROM site_files WHERE id = $1 AND brief_id = $2", [
         baseFileId,
@@ -81,8 +98,12 @@ planRouter.put(
       }
     }
     const result = await pool.query(
-      "UPDATE sites SET plan_base_file_id = $2, plan_metres_per_pixel = $3, updated_at = now() WHERE brief_id = $1",
-      [res.locals.briefId, baseFileId, metres],
+      `UPDATE sites SET plan_base_file_id = $2, plan_metres_per_pixel = $3,
+         plan_canvas_width = COALESCE($4, plan_canvas_width),
+         plan_canvas_height = COALESCE($5, plan_canvas_height),
+         updated_at = now()
+       WHERE brief_id = $1`,
+      [res.locals.briefId, baseFileId, metres, width, height],
     );
     if (result.rowCount === 0) {
       res.status(400).json({ error: "Choose the location first." });
@@ -108,9 +129,19 @@ planRouter.put(
       const kind = shape.kind;
       const label = typeof shape.label === "string" ? shape.label.trim() : "";
       const points = Array.isArray(shape.points) ? shape.points : [];
+      const isTree = kind === "tree";
       if (!KINDS.includes(kind as (typeof KINDS)[number])) problems.push(`Shape ${index + 1} has an unknown kind.`);
       if (label.length > 80) problems.push(`Shape ${index + 1} has a label longer than 80 characters.`);
-      if (points.length < 2 || points.length > MAX_POINTS) problems.push(`Shape ${index + 1} needs 2 to ${MAX_POINTS} points.`);
+      if (isTree ? points.length !== 1 : points.length < 3 || points.length > MAX_POINTS) {
+        problems.push(isTree ? `Tree ${index + 1} needs one centre point.` : `Shape ${index + 1} needs 3 to ${MAX_POINTS} points.`);
+      }
+      const radius = shape.radiusM === null || shape.radiusM === undefined ? null : Number(shape.radiusM);
+      if (isTree && (radius === null || !Number.isFinite(radius) || radius <= 0 || radius > 100)) {
+        problems.push(`Tree ${index + 1} needs a crown size between 0 and 100 m.`);
+      }
+      if (!isTree && shape.radiusM !== null && shape.radiusM !== undefined) {
+        problems.push(`Shape ${index + 1} cannot have a crown size.`);
+      }
       const clean: [number, number][] = [];
       for (const point of points) {
         const pair = Array.isArray(point) ? point : [];
@@ -122,7 +153,7 @@ planRouter.put(
         clean.push([x, y]);
       }
       if (kind === "boundary") boundaries += 1;
-      return { kind: String(kind), label, points: clean };
+      return { kind: String(kind), label, points: clean, radius: isTree ? radius : null };
     });
     if (boundaries > 1) problems.push("A plan has one boundary.");
     if (problems.length > 0) {
@@ -136,8 +167,8 @@ planRouter.put(
       await client.query("DELETE FROM plan_shapes WHERE brief_id = $1", [res.locals.briefId]);
       for (const [position, shape] of shapes.entries()) {
         await client.query(
-          "INSERT INTO plan_shapes (brief_id, kind, label, points, position) VALUES ($1, $2, $3, $4, $5)",
-          [res.locals.briefId, shape.kind, shape.label, JSON.stringify(shape.points), position],
+          "INSERT INTO plan_shapes (brief_id, kind, label, points, position, radius_m) VALUES ($1, $2, $3, $4, $5, $6)",
+          [res.locals.briefId, shape.kind, shape.label, JSON.stringify(shape.points), position, shape.radius],
         );
       }
       await client.query("COMMIT");

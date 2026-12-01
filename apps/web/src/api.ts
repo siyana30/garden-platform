@@ -266,11 +266,15 @@ export interface PlanShape {
   kind: PlanShapeKind;
   label: string;
   points: [number, number][];
+  // Trees only: the crown radius in metres. The point is the centre of the crown.
+  radiusM: number | null;
 }
 
 export interface Plan {
   baseFileId: string | null;
   metresPerPixel: number | null;
+  canvasWidth: number | null;
+  canvasHeight: number | null;
   shapes: PlanShape[];
 }
 
@@ -280,14 +284,19 @@ export function getPlan(briefId: string): Promise<Plan> {
 
 export function savePlanScale(
   briefId: string,
-  scale: { baseFileId: string | null; metresPerPixel: number | null },
+  scale: {
+    baseFileId: string | null;
+    metresPerPixel: number | null;
+    canvasWidth?: number | null;
+    canvasHeight?: number | null;
+  },
 ): Promise<Plan> {
   return request(`/api/briefs/${briefId}/plan/scale`, { method: "PUT", body: JSON.stringify(scale) });
 }
 
 export function savePlanShapes(
   briefId: string,
-  shapes: { kind: PlanShapeKind; label: string; points: [number, number][] }[],
+  shapes: { kind: PlanShapeKind; label: string; points: [number, number][]; radiusM: number | null }[],
 ): Promise<Plan> {
   return request(`/api/briefs/${briefId}/plan/shapes`, { method: "PUT", body: JSON.stringify({ shapes }) });
 }

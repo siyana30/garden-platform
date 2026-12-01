@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
+  deleteSiteFile,
   getPlan,
   getSite,
   savePlanScale,
@@ -12,14 +13,37 @@ import {
   type Site,
 } from "./api";
 import { displayName } from "./constants";
+import {
+  BedIcon,
+  CheckIcon,
+  CloseIcon,
+  FenceIcon,
+  GarageIcon,
+  HandIcon,
+  HouseIcon,
+  MinusIcon,
+  OtherIcon,
+  PatioIcon,
+  PlusIcon,
+  RulerIcon,
+  TrashIcon,
+  TreeIcon,
+  UndoIcon,
+} from "./PlanIcons";
 import "./plan.css";
 
 type Point = [number, number];
-type Mode = "view" | "scale" | "draw";
+type AreaKind = Exclude<PlanShapeKind, "tree">;
+type Tool = "select" | "scale" | "tree" | AreaKind;
+interface View {
+  zoom: number; // screen pixels per plan pixel
+  tx: number; // screen position of the plan's origin
+  ty: number;
+}
 
 const KIND_LABELS: Record<PlanShapeKind, string> = {
-  boundary: "Boundary",
-  building: "Building",
+  boundary: "Fence",
+  building: "House",
   patio: "Patio",
   garage: "Garage",
   tree: "Tree",
@@ -27,19 +51,39 @@ const KIND_LABELS: Record<PlanShapeKind, string> = {
   other: "Other",
 };
 
+const AREA_TOOLS: { tool: AreaKind; icon: ComponentType }[] = [
+  { tool: "boundary", icon: FenceIcon },
+  { tool: "building", icon: HouseIcon },
+  { tool: "patio", icon: PatioIcon },
+  { tool: "garage", icon: GarageIcon },
+  { tool: "bed", icon: BedIcon },
+  { tool: "other", icon: OtherIcon },
+];
+
 const FILL: Record<PlanShapeKind, string> = {
   boundary: "none",
   building: "#c9ccc4",
   patio: "#e6dcc8",
   garage: "#9aa29a",
-  tree: "#8fbf7f",
+  tree: "#4f8a46",
   bed: "#b9d9a8",
   other: "#d7dbe3",
 };
 
-const MIN_POINTS: Record<PlanShapeKind, number> = { boundary: 3, building: 3, patio: 3, garage: 3, tree: 3, bed: 3, other: 3 };
+const DEFAULT_CANVAS = { w: 1600, h: 1000 };
+const MIN_ZOOM = 0.02;
+const MAX_ZOOM = 20;
+const DRAG_THRESHOLD = 4;
 
-// Distances and areas are in pixels here; the scale turns them into metres.
+function messageOf(err: unknown): string {
+  return err instanceof Error && err.message ? err.message : "Something went wrong. Please try again.";
+}
+
+const newId = () => `new-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+const round1 = (value: number) => Math.round(value * 10) / 10;
+const clampZoom = (zoom: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+
+// Distances and areas are in plan pixels; the scale turns them into metres.
 function pathLength(points: Point[], closed: boolean): number {
   let total = 0;
   const count = closed ? points.length : points.length - 1;
@@ -68,8 +112,16 @@ const centre = (points: Point[]): Point => [
 
 const toSvg = (points: Point[]) => points.map((p) => p.join(",")).join(" ");
 
-function messageOf(err: unknown): string {
-  return err instanceof Error && err.message ? err.message : "Something went wrong. Please try again.";
+// Zooms by a factor, keeping the point under the cursor in place.
+function zoomAt(view: View, sx: number, sy: number, factor: number): View {
+  const zoom = clampZoom(view.zoom * factor);
+  const k = zoom / view.zoom;
+  return { zoom, tx: sx - (sx - view.tx) * k, ty: sy - (sy - view.ty) * k };
+}
+
+function fitView(containerW: number, containerH: number, w: number, h: number): View {
+  const zoom = clampZoom(Math.min(containerW / w, containerH / h) * 0.92);
+  return { zoom, tx: (containerW - w * zoom) / 2, ty: (containerH - h * zoom) / 2 };
 }
 
 interface Props {
@@ -77,30 +129,46 @@ interface Props {
   onBack: () => void;
 }
 
-// The plan: the base sketch, calibrated to metres, with the boundary and the shapes drawn on it.
+// The plan, full screen: the base sketch with the boundary, buildings, trees and other shapes drawn on it.
 export function PlanPage({ brief, onBack }: Props) {
   const [site, setSite] = useState<Site | null>(null);
+  const [loading, setLoading] = useState(true);
   const [baseFileId, setBaseFileId] = useState<string | null>(null);
+  const [canvas, setCanvas] = useState<{ w: number; h: number } | null>(null);
   const [metresPerPixel, setMetresPerPixel] = useState<number | null>(null);
   const [shapes, setShapes] = useState<PlanShape[]>([]);
-  const [imageSize, setImageSize] = useState<{ w: number; h: number } | null>(null);
-  const [mode, setMode] = useState<Mode>("view");
-  const [drawKind, setDrawKind] = useState<PlanShapeKind>("building");
-  const [drawLabel, setDrawLabel] = useState("");
+  const [baseImage, setBaseImage] = useState<HTMLImageElement | null>(null);
+
+  const [tool, setTool] = useState<Tool>("select");
   const [drawPoints, setDrawPoints] = useState<Point[]>([]);
+  const [drawName, setDrawName] = useState("");
   const [scalePoints, setScalePoints] = useState<Point[]>([]);
-  const [distanceInput, setDistanceInput] = useState("");
+  const [scaleDistance, setScaleDistance] = useState("");
+  const [treeDiameter, setTreeDiameter] = useState("6");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const [view, setView] = useState<View>({ zoom: 1, tx: 0, ty: 0 });
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const containerRef = useRef<HTMLDivElement>(null);
+  const fittedRef = useRef(false);
+  const dragRef = useRef<{ x: number; y: number; tx: number; ty: number; moved: boolean } | null>(null);
+  const suppressClick = useRef(false);
+
   const [scaleDirty, setScaleDirty] = useState(false);
   const [shapesDirty, setShapesDirty] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const svgRef = useRef<SVGSVGElement>(null);
 
   const imageFiles = useMemo(() => site?.files.filter((f) => f.mimeType.startsWith("image/")) ?? [], [site]);
-  const onlyPdfs = site !== null && site.files.length > 0 && imageFiles.length === 0;
+  const W = canvas?.w ?? DEFAULT_CANVAS.w;
+  const H = canvas?.h ?? DEFAULT_CANVAS.h;
+  const selected = shapes.find((s) => s.id === selectedId) ?? null;
+  const boundary = shapes.find((s) => s.kind === "boundary") ?? null;
+  const unsaved = scaleDirty || shapesDirty;
 
+  // Load the site (for its sketches) and the saved plan.
   useEffect(() => {
     Promise.all([getSite(brief.id), getPlan(brief.id)])
       .then(([loadedSite, plan]: [Site, Plan]) => {
@@ -109,91 +177,251 @@ export function PlanPage({ brief, onBack }: Props) {
         setBaseFileId(plan.baseFileId ?? firstImage?.id ?? null);
         setMetresPerPixel(plan.metresPerPixel);
         setShapes(plan.shapes);
+        if (plan.canvasWidth && plan.canvasHeight) {
+          setCanvas({ w: plan.canvasWidth, h: plan.canvasHeight });
+        } else {
+          // Save the canvas size with the first save, so the plan keeps its frame without the sketch.
+          setScaleDirty(true);
+        }
       })
       .catch((err) => setError(messageOf(err)))
       .finally(() => setLoading(false));
   }, [brief.id]);
 
-  // The sketch's pixel size is the plan's coordinate space.
+  // The sketch sets the canvas size. A different size is saved with the next save.
   useEffect(() => {
-    setImageSize(null);
+    setBaseImage(null);
     if (!baseFileId) return;
     const image = new Image();
-    image.onload = () => setImageSize({ w: image.naturalWidth, h: image.naturalHeight });
+    image.onload = () => {
+      setBaseImage(image);
+      setCanvas((current) => {
+        if (current && current.w === image.naturalWidth && current.h === image.naturalHeight) return current;
+        setScaleDirty(true);
+        return { w: image.naturalWidth, h: image.naturalHeight };
+      });
+    };
     image.onerror = () => setError("The sketch could not be loaded.");
     image.src = siteFileUrl(brief.id, baseFileId);
   }, [brief.id, baseFileId]);
 
-  function pointFromEvent(event: MouseEvent<SVGSVGElement>): Point | null {
-    const svg = svgRef.current;
-    const ctm = svg?.getScreenCTM();
-    if (!svg || !ctm) return null;
-    const pt = svg.createSVGPoint();
-    pt.x = event.clientX;
-    pt.y = event.clientY;
-    const p = pt.matrixTransform(ctm.inverse());
-    return [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10];
+  // Track the size of the map area, so the plan can be fitted to it.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const update = () => setSize({ w: el.clientWidth, h: el.clientHeight });
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (fittedRef.current || size.w === 0 || size.h === 0) return;
+    fittedRef.current = true;
+    setView(fitView(size.w, size.h, W, H));
+  }, [size, W, H]);
+
+  // Mouse wheel zooms, as on a map. It has to be a non-passive listener to stop the page scrolling.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const sx = event.clientX - rect.left;
+      const sy = event.clientY - rect.top;
+      const factor = event.deltaY < 0 ? 1.15 : 1 / 1.15;
+      setView((current) => zoomAt(current, sx, sy, factor));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  // Dragging moves the map. A short press is a click, not a drag.
+  function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    const start = { x: event.clientX, y: event.clientY, tx: view.tx, ty: view.ty, moved: false };
+    dragRef.current = start;
+    const onMove = (e: PointerEvent) => {
+      const d = dragRef.current;
+      if (!d) return;
+      const dx = e.clientX - d.x;
+      const dy = e.clientY - d.y;
+      if (!d.moved && Math.hypot(dx, dy) > DRAG_THRESHOLD) d.moved = true;
+      if (d.moved) setView((current) => ({ ...current, tx: d.tx + dx, ty: d.ty + dy }));
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      suppressClick.current = dragRef.current?.moved ?? false;
+      dragRef.current = null;
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
   }
 
-  function handleCanvasClick(event: MouseEvent<SVGSVGElement>) {
-    if (!imageSize) return;
-    const p = pointFromEvent(event);
-    if (!p) return;
-    if (mode === "scale" && scalePoints.length < 2) {
-      setScalePoints([...scalePoints, p]);
-    } else if (mode === "draw") {
-      setDrawPoints([...drawPoints, p]);
+  // Screen position to plan position.
+  function toPlan(clientX: number, clientY: number): Point | null {
+    const el = containerRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    return [round1((sx - view.tx) / view.zoom), round1((sy - view.ty) / view.zoom)];
+  }
+
+  function placeTree(point: Point) {
+    if (metresPerPixel === null) {
+      setError("Set the scale first, so the crown can be drawn to its real size.");
+      return;
+    }
+    const diameter = Number(treeDiameter.replace(",", "."));
+    if (!Number.isFinite(diameter) || diameter <= 0 || diameter > 200) {
+      setError("Enter the crown diameter in metres.");
+      return;
+    }
+    const shape: PlanShape = { id: newId(), kind: "tree", label: "", points: [point], radiusM: diameter / 2 };
+    setShapes((current) => [...current, shape]);
+    setShapesDirty(true);
+    setError(null);
+  }
+
+  function handleBackgroundClick(event: MouseEvent<HTMLDivElement>) {
+    if (suppressClick.current) {
+      suppressClick.current = false;
+      return;
+    }
+    const point = toPlan(event.clientX, event.clientY);
+    if (!point) return;
+    if (tool === "select") {
+      setSelectedId(null);
+    } else if (tool === "scale") {
+      if (scalePoints.length < 2) setScalePoints([...scalePoints, point]);
+    } else if (tool === "tree") {
+      placeTree(point);
+    } else {
+      setDrawPoints([...drawPoints, point]);
     }
   }
 
   function applyScale() {
-    const metres = Number(distanceInput.replace(",", "."));
+    const metres = Number(scaleDistance.replace(",", "."));
     if (!Number.isFinite(metres) || metres <= 0) {
       setError("Enter the real distance between the two points, in metres.");
       return;
     }
     const pixels = Math.hypot(scalePoints[1][0] - scalePoints[0][0], scalePoints[1][1] - scalePoints[0][1]);
     if (pixels < 2) {
-      setError("The two points are too close together. Mark two points further apart.");
+      setError("The two points are too close together.");
       return;
     }
     setMetresPerPixel(metres / pixels);
     setScaleDirty(true);
     setScalePoints([]);
-    setDistanceInput("");
-    setMode("view");
+    setScaleDistance("");
     setError(null);
-    setMessage(null);
+    setTool("select");
+  }
+
+  function cancelScale() {
+    setScalePoints([]);
+    setScaleDistance("");
+    setTool("select");
   }
 
   function finishShape() {
-    const needed = MIN_POINTS[drawKind];
-    if (drawPoints.length < needed) {
-      setError(`A ${KIND_LABELS[drawKind].toLowerCase()} needs at least ${needed} points.`);
+    if (tool === "select" || tool === "scale" || tool === "tree") return;
+    if (drawPoints.length < 3) {
+      setError("A shape needs at least 3 corners.");
       return;
     }
+    const kind = tool;
     const shape: PlanShape = {
-      id: `new-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      kind: drawKind,
-      label: drawLabel.trim() || KIND_LABELS[drawKind],
+      id: newId(),
+      kind,
+      label: drawName.trim() || KIND_LABELS[kind],
       points: drawPoints,
+      radiusM: null,
     };
-    // A plan has one boundary, so drawing a new one replaces the old.
+    // A plan has one fence (boundary), so drawing a new one replaces the old.
     setShapes((current) =>
-      drawKind === "boundary" ? [...current.filter((s) => s.kind !== "boundary"), shape] : [...current, shape],
+      kind === "boundary" ? [...current.filter((s) => s.kind !== "boundary"), shape] : [...current, shape],
     );
     setShapesDirty(true);
     setDrawPoints([]);
-    setDrawLabel("");
+    setDrawName("");
+    setError(null);
+  }
+
+  function cancelDrawing() {
+    setDrawPoints([]);
+    setDrawName("");
+  }
+
+  function chooseTool(next: Tool) {
     setError(null);
     setMessage(null);
-    setMode("view");
+    setConfirmDelete(false);
+    setSelectedId(null);
+    setDrawPoints([]);
+    setScalePoints([]);
+    setTool(next);
   }
 
   function removeShape(id: string) {
     setShapes((current) => current.filter((s) => s.id !== id));
     setShapesDirty(true);
-    setMessage(null);
+    if (selectedId === id) setSelectedId(null);
+  }
+
+  function updateSelected(changes: Partial<PlanShape>) {
+    if (!selected) return;
+    setShapes((current) => current.map((s) => (s.id === selected.id ? { ...s, ...changes } : s)));
+    setShapesDirty(true);
+  }
+
+  function setCrownDiameter(value: string) {
+    if (!selected || selected.kind !== "tree") return;
+    const diameter = Number(value.replace(",", "."));
+    if (Number.isFinite(diameter) && diameter > 0 && diameter <= 200) {
+      updateSelected({ radiusM: diameter / 2 });
+    }
+  }
+
+  // Keyboard: Enter finishes a shape, Escape cancels, Backspace undoes a corner, Delete removes the selection.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA")) return;
+      if (event.key === "Enter" && drawPoints.length >= 3) {
+        event.preventDefault();
+        finishShape();
+      } else if (event.key === "Escape") {
+        if (drawPoints.length > 0) cancelDrawing();
+        else if (scalePoints.length > 0) cancelScale();
+        else chooseTool("select");
+      } else if (event.key === "Backspace" && drawPoints.length > 0) {
+        event.preventDefault();
+        setDrawPoints(drawPoints.slice(0, -1));
+      } else if (event.key === "Delete" && selectedId) {
+        removeShape(selectedId);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // The handlers read the current state, so they are re-bound on each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
+
+  function zoomBy(factor: number) {
+    if (size.w === 0) return;
+    setView((current) => zoomAt(current, size.w / 2, size.h / 2, factor));
+  }
+
+  function fit() {
+    if (size.w === 0) return;
+    setView(fitView(size.w, size.h, W, H));
   }
 
   function chooseBase(id: string) {
@@ -201,9 +429,30 @@ export function PlanPage({ brief, onBack }: Props) {
     // A different sketch has its own scale, so the old one no longer applies.
     setMetresPerPixel(null);
     setScaleDirty(true);
-    setScalePoints([]);
-    setDrawPoints([]);
+    setConfirmDelete(false);
     setMessage(null);
+  }
+
+  // Deletes the traced sketch. The plan keeps its shapes, scale and size.
+  async function deleteSketch() {
+    if (!baseFileId) return;
+    setSaving(true);
+    setError(null);
+    try {
+      // Save the scale and size first, so nothing about the plan depends on the sketch file.
+      await savePlanScale(brief.id, { baseFileId, metresPerPixel, canvasWidth: W, canvasHeight: H });
+      await deleteSiteFile(brief.id, baseFileId);
+      setSite((current) => (current ? { ...current, files: current.files.filter((f) => f.id !== baseFileId) } : current));
+      setBaseFileId(null);
+      setBaseImage(null);
+      setScaleDirty(false);
+      setConfirmDelete(false);
+      setMessage("Sketch deleted. The plan is kept.");
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function handleSave() {
@@ -213,12 +462,12 @@ export function PlanPage({ brief, onBack }: Props) {
     try {
       let latest: Plan | null = null;
       if (scaleDirty) {
-        latest = await savePlanScale(brief.id, { baseFileId, metresPerPixel });
+        latest = await savePlanScale(brief.id, { baseFileId, metresPerPixel, canvasWidth: W, canvasHeight: H });
       }
       if (shapesDirty) {
         latest = await savePlanShapes(
           brief.id,
-          shapes.map(({ kind, label, points }) => ({ kind, label, points })),
+          shapes.map(({ kind, label, points, radiusM }) => ({ kind, label, points, radiusM })),
         );
       }
       if (latest) {
@@ -236,40 +485,124 @@ export function PlanPage({ brief, onBack }: Props) {
     }
   }
 
-  const unsaved = scaleDirty || shapesDirty;
-  const boundary = shapes.find((s) => s.kind === "boundary") ?? null;
-  const metres = (pixels: number) => (metresPerPixel === null ? null : pixels * metresPerPixel);
-  const boundaryLength = boundary ? metres(pathLength(boundary.points, true)) : null;
+  const fmtM = (value: number) => `${value.toFixed(1)} m`;
+  const perimeter = boundary && metresPerPixel !== null ? pathLength(boundary.points, true) * metresPerPixel : null;
   const boundaryArea = boundary && metresPerPixel !== null ? polygonArea(boundary.points) * metresPerPixel ** 2 : null;
+  const k = 1 / view.zoom; // keeps labels and strokes the same size on screen at any zoom
+  const labelSize = 13 * k;
 
-  const w = imageSize?.w ?? 1;
-  const h = imageSize?.h ?? 1;
-  const labelSize = Math.max(12, w / 70);
-  const stroke = 2;
-  const canvasMode = mode === "view" ? "" : " plan-canvas-active";
-
-  function segmentLabels(points: Point[], closed: boolean) {
-    if (metresPerPixel === null) return null;
-    const count = closed ? points.length : points.length - 1;
-    return Array.from({ length: count }, (_, i) => {
-      const [ax, ay] = points[i];
-      const [bx, by] = points[(i + 1) % points.length];
-      const length = Math.hypot(bx - ax, by - ay) * metresPerPixel;
-      return (
-        <text key={i} x={(ax + bx) / 2} y={(ay + by) / 2} fontSize={labelSize * 0.8} className="plan-length">
-          {length.toFixed(1)} m
-        </text>
-      );
-    });
-  }
+  const drawing = tool !== "select" && tool !== "scale" && tool !== "tree";
+  const mapCursor = tool === "select" ? "grab" : "crosshair";
+  const baseUrl = baseFileId ? siteFileUrl(brief.id, baseFileId) : null;
 
   return (
-    <section className="plan-page">
-      <div className="toolbar">
-        <h2>Plan for {displayName(brief)}</h2>
-        <div className="actions plan-actions">
+    <section className="plan-screen" aria-label="Plan">
+      <div
+        ref={containerRef}
+        className="plan-map"
+        style={{ cursor: mapCursor }}
+        onPointerDown={handlePointerDown}
+        onClick={handleBackgroundClick}
+      >
+        <svg className="plan-svg" width="100%" height="100%" role="img" aria-label="Site plan">
+          <g transform={`translate(${view.tx} ${view.ty}) scale(${view.zoom})`}>
+            <rect x={0} y={0} width={W} height={H} fill="#ffffff" stroke="#9aa29a" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+            {baseImage && baseUrl && <image href={baseUrl} x={0} y={0} width={W} height={H} />}
+
+            {shapes.map((shape) => {
+              const c = centre(shape.points);
+              const isSelected = shape.id === selectedId;
+              const strokeW = isSelected ? 3 : 2;
+              const selectStroke = isSelected ? "#2f6b3a" : "#1d2a1f";
+              return (
+                <g
+                  key={shape.id}
+                  onClick={(e) => {
+                    if (tool !== "select") return; // while drawing, the click adds a corner on the map
+                    e.stopPropagation();
+                    setSelectedId(shape.id);
+                  }}
+                  style={{ cursor: tool === "select" ? "pointer" : undefined }}
+                >
+                  {shape.kind === "tree" ? (
+                    <>
+                      <circle
+                        cx={shape.points[0][0]}
+                        cy={shape.points[0][1]}
+                        r={metresPerPixel !== null && shape.radiusM ? shape.radiusM / metresPerPixel : 4 * k}
+                        fill={FILL.tree}
+                        fillOpacity={0.5}
+                        stroke={selectStroke}
+                        strokeWidth={strokeW}
+                        vectorEffect="non-scaling-stroke"
+                        pointerEvents="all"
+                      />
+                      <text x={c[0]} y={c[1] + labelSize * 1.2} fontSize={labelSize} textAnchor="middle" className="plan-label">
+                        {shape.radiusM ? `Ø ${(shape.radiusM * 2).toFixed(1)} m` : ""}
+                        {shape.label && ` ${shape.label}`}
+                      </text>
+                    </>
+                  ) : (
+                    <>
+                      <polygon
+                        points={toSvg(shape.points)}
+                        fill={FILL[shape.kind]}
+                        fillOpacity={shape.kind === "boundary" ? 0 : 0.55}
+                        stroke={selectStroke}
+                        strokeWidth={strokeW}
+                        vectorEffect="non-scaling-stroke"
+                        pointerEvents="all"
+                      />
+                      {shape.kind === "boundary" && metresPerPixel !== null &&
+                        shape.points.map((p, i) => {
+                          const q = shape.points[(i + 1) % shape.points.length];
+                          return (
+                            <text key={i} x={(p[0] + q[0]) / 2} y={(p[1] + q[1]) / 2} fontSize={labelSize * 0.9} className="plan-length">
+                              {fmtM(Math.hypot(q[0] - p[0], q[1] - p[1]) * metresPerPixel)}
+                            </text>
+                          );
+                        })}
+                      <text x={c[0]} y={c[1]} fontSize={labelSize} textAnchor="middle" className="plan-label">
+                        {shape.label}
+                        {shape.kind !== "boundary" && metresPerPixel !== null &&
+                          ` · ${(polygonArea(shape.points) * metresPerPixel ** 2).toFixed(1)} m²`}
+                      </text>
+                    </>
+                  )}
+                </g>
+              );
+            })}
+
+            {drawPoints.length > 0 && (
+              <g>
+                <polyline points={toSvg(drawPoints)} fill="none" stroke="#2f6b3a" strokeWidth={2} strokeDasharray={`${6 * k} ${4 * k}`} vectorEffect="non-scaling-stroke" />
+                {drawPoints.map((p, i) => (
+                  <circle key={i} cx={p[0]} cy={p[1]} r={4 * k} fill="#2f6b3a" />
+                ))}
+              </g>
+            )}
+
+            {scalePoints.length > 0 && (
+              <g>
+                {scalePoints.length === 2 && (
+                  <line x1={scalePoints[0][0]} y1={scalePoints[0][1]} x2={scalePoints[1][0]} y2={scalePoints[1][1]} stroke="#b4442c" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+                )}
+                {scalePoints.map((p, i) => (
+                  <circle key={i} cx={p[0]} cy={p[1]} r={5 * k} fill="#b4442c" />
+                ))}
+              </g>
+            )}
+          </g>
+        </svg>
+      </div>
+
+      <div className="plan-top-left card">
+        <div className="plan-title">
+          <strong>{displayName(brief)}</strong>
           {unsaved && <span className="muted small">Unsaved changes</span>}
           {message && <span className="muted small" role="status">{message}</span>}
+        </div>
+        <div className="plan-title-actions">
           <button type="button" className="secondary" onClick={onBack}>
             Back to overview
           </button>
@@ -279,82 +612,132 @@ export function PlanPage({ brief, onBack }: Props) {
         </div>
       </div>
 
-      {error && <p className="error" role="alert">{error}</p>}
+      <div className="plan-zoom card" aria-label="Zoom">
+        <button type="button" className="plan-icon" onClick={() => zoomBy(1 / 1.25)} aria-label="Zoom out">
+          <MinusIcon />
+        </button>
+        <span className="plan-zoom-value">{Math.round(view.zoom * 100)}%</span>
+        <button type="button" className="plan-icon" onClick={() => zoomBy(1.25)} aria-label="Zoom in">
+          <PlusIcon />
+        </button>
+        <button type="button" className="plan-text-btn" onClick={fit}>
+          Fit
+        </button>
+      </div>
 
-      <div className="plan-layout">
-        <div className="plan-stage card">
-          {loading && <p className="muted">Loading the plan…</p>}
-          {!loading && !baseFileId && (
-            <p className="muted">
-              {onlyPdfs
-                ? "The plan needs an image sketch (PNG, JPEG or WebP) as its base. PDFs cannot be used yet."
-                : "Add a sketch on the site step first, then come back to draw the plan."}
-            </p>
-          )}
-          {baseFileId && (
-            <svg
-              ref={svgRef}
-              viewBox={`0 0 ${w} ${h}`}
-              className={`plan-canvas${canvasMode}`}
-              onClick={handleCanvasClick}
-              role="img"
-              aria-label="Site plan"
-            >
-              {imageSize && <image href={siteFileUrl(brief.id, baseFileId)} x={0} y={0} width={w} height={h} />}
+      {error && (
+        <p className="error plan-error" role="alert">
+          {error}
+        </p>
+      )}
 
-              {shapes.map((shape) => {
-                const c = centre(shape.points);
-                const area = metresPerPixel !== null && shape.points.length >= 3 ? polygonArea(shape.points) * metresPerPixel ** 2 : null;
-                return (
-                  <g key={shape.id}>
-                    <polygon
-                      points={toSvg(shape.points)}
-                      fill={FILL[shape.kind]}
-                      fillOpacity={shape.kind === "boundary" ? 0 : 0.55}
-                      stroke="#1d2a1f"
-                      strokeWidth={stroke}
-                      vectorEffect="non-scaling-stroke"
-                    />
-                    {shape.kind === "boundary" && segmentLabels(shape.points, true)}
-                    <text x={c[0]} y={c[1]} fontSize={labelSize} textAnchor="middle" className="plan-label">
-                      {shape.label}
-                      {area !== null && ` · ${area.toFixed(1)} m²`}
-                    </text>
-                  </g>
-                );
-              })}
+      <aside className="plan-inspector card">
+        {tool === "scale" && (
+          <>
+            <h3>Scale</h3>
+            <p className="small">Points marked: {scalePoints.length} of 2</p>
+            {scalePoints.length === 2 && (
+              <div className="plan-row">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="Distance in metres"
+                  aria-label="Real distance between the two points, in metres"
+                  value={scaleDistance}
+                  onChange={(e) => setScaleDistance(e.target.value)}
+                />
+                <button type="button" onClick={applyScale}>Apply</button>
+              </div>
+            )}
+            <button type="button" className="secondary" onClick={cancelScale}>Cancel</button>
+          </>
+        )}
 
-              {drawPoints.length > 0 && (
-                <g>
-                  <polyline points={toSvg(drawPoints)} fill="none" stroke="#2f6b3a" strokeWidth={stroke} vectorEffect="non-scaling-stroke" strokeDasharray="6 4" />
-                  {segmentLabels(drawPoints, false)}
-                  {drawPoints.map((p, i) => (
-                    <circle key={i} cx={p[0]} cy={p[1]} r={labelSize * 0.25} fill="#2f6b3a" />
-                  ))}
-                </g>
-              )}
+        {tool === "tree" && (
+          <>
+            <h3>Tree</h3>
+            <label className="plan-field">
+              Crown diameter (m)
+              <input
+                type="text"
+                inputMode="decimal"
+                value={treeDiameter}
+                onChange={(e) => setTreeDiameter(e.target.value)}
+              />
+            </label>
+            {metresPerPixel === null && <p className="muted small">Set the scale first.</p>}
+          </>
+        )}
 
-              {scalePoints.length > 0 && (
-                <g>
-                  {scalePoints.length === 2 && (
-                    <line x1={scalePoints[0][0]} y1={scalePoints[0][1]} x2={scalePoints[1][0]} y2={scalePoints[1][1]} stroke="#b4442c" strokeWidth={stroke} vectorEffect="non-scaling-stroke" />
-                  )}
-                  {scalePoints.map((p, i) => (
-                    <circle key={i} cx={p[0]} cy={p[1]} r={labelSize * 0.3} fill="#b4442c" />
-                  ))}
-                </g>
-              )}
-            </svg>
-          )}
-        </div>
+        {drawing && (
+          <>
+            <h3>{KIND_LABELS[tool as AreaKind]}</h3>
+            <label className="plan-field">
+              Name
+              <input type="text" maxLength={80} value={drawName} onChange={(e) => setDrawName(e.target.value)} placeholder={KIND_LABELS[tool as AreaKind]} />
+            </label>
+            <p className="small">Corners: {drawPoints.length}</p>
+            <div className="plan-row">
+              <button type="button" onClick={finishShape} disabled={drawPoints.length < 3}>
+                <CheckIcon /> Finish
+              </button>
+              <button type="button" className="secondary" onClick={() => setDrawPoints(drawPoints.slice(0, -1))} disabled={drawPoints.length === 0}>
+                <UndoIcon /> Undo
+              </button>
+              <button type="button" className="secondary" onClick={cancelDrawing} disabled={drawPoints.length === 0}>
+                <CloseIcon /> Clear
+              </button>
+            </div>
+          </>
+        )}
 
-        <aside className="plan-side">
-          <section className="card">
-            <h3>Base sketch</h3>
-            {imageFiles.length === 0 ? (
-              <p className="muted small">No image sketch yet.</p>
+        {selected && tool === "select" && (
+          <>
+            <h3>{KIND_LABELS[selected.kind]}</h3>
+            <label className="plan-field">
+              Name
+              <input
+                type="text"
+                maxLength={80}
+                value={selected.label}
+                onChange={(e) => updateSelected({ label: e.target.value })}
+              />
+            </label>
+            {selected.kind === "tree" ? (
+              <label className="plan-field">
+                Crown diameter (m)
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  defaultValue={selected.radiusM ? (selected.radiusM * 2).toFixed(1) : ""}
+                  key={`${selected.id}-${selected.radiusM}`}
+                  onBlur={(e) => setCrownDiameter(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") setCrownDiameter((e.target as HTMLInputElement).value);
+                  }}
+                />
+              </label>
             ) : (
-              <select value={baseFileId ?? ""} onChange={(e) => chooseBase(e.target.value)}>
+              <p className="small muted">
+                {selected.kind === "boundary"
+                  ? `Perimeter ${perimeter !== null ? fmtM(perimeter) : "–"} · area ${boundaryArea !== null ? `${boundaryArea.toFixed(0)} m²` : "–"}`
+                  : metresPerPixel !== null
+                    ? `Area ${(polygonArea(selected.points) * metresPerPixel ** 2).toFixed(1)} m²`
+                    : "No scale yet"}
+              </p>
+            )}
+            <button type="button" className="secondary" onClick={() => removeShape(selected.id)}>
+              <TrashIcon /> Delete
+            </button>
+          </>
+        )}
+
+        {!drawing && tool === "select" && !selected && (
+          <>
+            <h3>Base sketch</h3>
+            {imageFiles.length === 0 && !baseFileId && <p className="muted small">No sketch.</p>}
+            {imageFiles.length > 0 && (
+              <select aria-label="Base sketch" value={baseFileId ?? ""} onChange={(e) => chooseBase(e.target.value)}>
                 {imageFiles.map((file) => (
                   <option key={file.id} value={file.id}>
                     {file.fileName}
@@ -362,121 +745,89 @@ export function PlanPage({ brief, onBack }: Props) {
                 ))}
               </select>
             )}
-          </section>
-
-          <section className="card">
-            <h3>Scale</h3>
-            <p className="muted small">
-              {metresPerPixel === null
-                ? "Not set. Mark two points on the sketch whose real distance you know, then type that distance."
-                : `Set. Each pixel is ${metresPerPixel.toFixed(3)} m.`}
-            </p>
-            {mode === "scale" && scalePoints.length < 2 && <p className="small">Click two points on the sketch.</p>}
-            {scalePoints.length === 2 && (
+            {baseFileId && (
               <div className="plan-row">
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  placeholder="Distance in m"
-                  aria-label="Real distance between the two points, in metres"
-                  value={distanceInput}
-                  onChange={(e) => setDistanceInput(e.target.value)}
-                />
-                <button type="button" onClick={applyScale}>Apply</button>
+                {!confirmDelete ? (
+                  <button type="button" className="secondary" onClick={() => setConfirmDelete(true)}>
+                    <TrashIcon /> Delete sketch
+                  </button>
+                ) : (
+                  <>
+                    <button type="button" onClick={() => void deleteSketch()} disabled={saving}>
+                      Confirm delete
+                    </button>
+                    <button type="button" className="secondary" onClick={() => setConfirmDelete(false)}>
+                      Keep
+                    </button>
+                  </>
+                )}
               </div>
             )}
-            <button
-              type="button"
-              className="secondary"
-              disabled={!imageSize}
-              onClick={() => {
-                setMode(mode === "scale" ? "view" : "scale");
-                setScalePoints([]);
-                setDrawPoints([]);
-              }}
-            >
-              {mode === "scale" ? "Cancel scale" : "Set scale"}
-            </button>
-          </section>
 
-          <section className="card">
-            <h3>Boundary</h3>
-            <p className="muted small">
-              {boundary
-                ? `Perimeter ${boundaryLength !== null ? `${boundaryLength.toFixed(1)} m` : "–"} · area ${boundaryArea !== null ? `${boundaryArea.toFixed(0)} m²` : "–"}`
-                : "No boundary yet."}
+            <h3>Scale</h3>
+            <p className="small muted">
+              {metresPerPixel === null ? "Not set." : `1 pixel = ${metresPerPixel.toFixed(3)} m`}
             </p>
-            <p className="muted small">Drawing a new boundary replaces the old one.</p>
-          </section>
 
-          <section className="card">
+            <h3>Fence</h3>
+            <p className="small muted">
+              {boundary && perimeter !== null
+                ? `Perimeter ${fmtM(perimeter)} · area ${boundaryArea !== null ? `${boundaryArea.toFixed(0)} m²` : "–"}`
+                : boundary
+                  ? "Set the scale to see metres."
+                  : "No fence yet."}
+            </p>
+
             <h3>Shapes</h3>
-            <div className="plan-row">
-              <select
-                aria-label="Kind of shape"
-                value={drawKind}
-                onChange={(e) => setDrawKind(e.target.value as PlanShapeKind)}
-              >
-                {(Object.keys(KIND_LABELS) as PlanShapeKind[]).map((kind) => (
-                  <option key={kind} value={kind}>
-                    {KIND_LABELS[kind]}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="text"
-                placeholder="Name (optional)"
-                aria-label="Name of the shape"
-                maxLength={80}
-                value={drawLabel}
-                onChange={(e) => setDrawLabel(e.target.value)}
-              />
-            </div>
-            <div className="plan-row">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode("draw");
-                  setScalePoints([]);
-                  setDrawPoints([]);
-                }}
-                disabled={!imageSize || mode === "draw"}
-              >
-                Start drawing
-              </button>
-              {mode === "draw" && (
-                <>
-                  <button type="button" onClick={finishShape}>Finish shape</button>
-                  <button type="button" className="secondary" onClick={() => setDrawPoints(drawPoints.slice(0, -1))} disabled={drawPoints.length === 0}>
-                    Undo point
-                  </button>
-                  <button type="button" className="secondary" onClick={() => { setDrawPoints([]); setMode("view"); }}>
-                    Cancel
-                  </button>
-                </>
-              )}
-            </div>
-            {mode === "draw" && <p className="muted small">Click the corners in order, then finish the shape.</p>}
-
             <ul className="plan-shape-list">
-              {shapes.map((shape) => {
-                const area = metresPerPixel !== null && shape.kind !== "boundary" ? polygonArea(shape.points) * metresPerPixel ** 2 : null;
-                return (
-                  <li key={shape.id}>
-                    <span>
-                      <strong>{shape.label}</strong>
-                      <span className="muted small"> · {KIND_LABELS[shape.kind]}{area !== null ? ` · ${area.toFixed(1)} m²` : ""}</span>
-                    </span>
-                    <button type="button" className="secondary" onClick={() => removeShape(shape.id)}>
-                      Remove
-                    </button>
-                  </li>
-                );
-              })}
+              {shapes.map((shape) => (
+                <li key={shape.id}>
+                  <button type="button" className="plan-list-item" onClick={() => setSelectedId(shape.id)}>
+                    {shape.label || KIND_LABELS[shape.kind]}
+                  </button>
+                </li>
+              ))}
+              {shapes.length === 0 && <li className="muted small">None yet.</li>}
             </ul>
-          </section>
-        </aside>
-      </div>
+          </>
+        )}
+      </aside>
+
+      <nav className="plan-toolbar" aria-label="Plan tools">
+        <ToolButton active={tool === "select"} label="Select and move" onClick={() => chooseTool("select")}>
+          <HandIcon />
+        </ToolButton>
+        <ToolButton active={tool === "scale"} label="Set scale" onClick={() => chooseTool("scale")}>
+          <RulerIcon />
+        </ToolButton>
+        <ToolButton active={tool === "tree"} label="Tree" onClick={() => chooseTool("tree")}>
+          <TreeIcon />
+        </ToolButton>
+        <span className="plan-divider" />
+        {AREA_TOOLS.map(({ tool: t, icon: Icon }) => (
+          <ToolButton key={t} active={tool === t} label={KIND_LABELS[t]} onClick={() => chooseTool(t)}>
+            <Icon />
+          </ToolButton>
+        ))}
+      </nav>
     </section>
+  );
+}
+
+function ToolButton({
+  active,
+  label,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button type="button" className={`plan-tool ${active ? "active" : ""}`} aria-label={label} title={label} aria-pressed={active} onClick={onClick}>
+      {children}
+    </button>
   );
 }
