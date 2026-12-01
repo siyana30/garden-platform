@@ -201,3 +201,7 @@
 /* Garden size input */
 .site-area { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem; }
 .site-area input[type="number"] { width: 10rem; }
+
+/* Soil and vegetation sliders under the known facts */
+.site-plot { display: flex; flex-direction: column; gap: 0.9rem; }
+.site-plot .scale + .scale { margin-top: 0; }

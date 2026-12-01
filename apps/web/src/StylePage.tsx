@@ -3,7 +3,6 @@ import {
   getRecommendations,
   getSite,
   getStyles,
-  saveSitePlot,
   saveStyles,
   type Brief,
   type ScaleValue,
@@ -11,6 +10,7 @@ import {
   type StyleRecommendation,
 } from "./api";
 import { BriefSummary } from "./BriefSummary";
+import { describeScale } from "./ScaleInput";
 import { GARDEN_STYLE_GROUPS, MAX_GARDEN_STYLES } from "./garden-styles";
 import "./style.css";
 
@@ -28,6 +28,7 @@ interface Props {
 export function StylePage({ brief, onBack, onNext }: Props) {
   const [site, setSite] = useState<Site | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
+  // Soil and density are set on the site step; here they only feed the leaf ratings.
   const [soil, setSoil] = useState<ScaleValue>(null);
   const [density, setDensity] = useState<ScaleValue>(null);
   const [recommendations, setRecommendations] = useState<Map<string, StyleRecommendation> | null>(null);
@@ -84,16 +85,7 @@ export function StylePage({ brief, onBack, onNext }: Props) {
     });
   }
 
-  function changeScale(setter: (value: ScaleValue) => void, value: ScaleValue) {
-    setSaved(false);
-    setter(value);
-  }
-
-  // Saves the plot scales and the chosen styles together.
-  async function saveAll(): Promise<string[]> {
-    if (site) {
-      await saveSitePlot(brief.id, { soilTexture: soil, vegetationDensity: density });
-    }
+  function saveAll(): Promise<string[]> {
     return saveStyles(brief.id, selected);
   }
 
@@ -143,25 +135,9 @@ export function StylePage({ brief, onBack, onNext }: Props) {
 
       <section className="card plot-card" aria-label="Location conditions">
         <h3>Location{location ? `: ${location}` : ""}</h3>
-        <p className="muted small">What the site itself is like. This shapes which styles suit it.</p>
-        <ScaleInput
-          label="Soil"
-          low="Sandy"
-          high="Clay"
-          unit="clay"
-          value={soil}
-          disabled={loading}
-          onChange={(value) => changeScale(setSoil, value)}
-        />
-        <ScaleInput
-          label="Vegetation density"
-          low="Open"
-          high="Dense"
-          unit="dense"
-          value={density}
-          disabled={loading}
-          onChange={(value) => changeScale(setDensity, value)}
-        />
+        <p className="muted">
+          Soil: {describeScale(soil, "clay")} · Vegetation density: {describeScale(density, "dense")}
+        </p>
       </section>
 
       <p className="muted">
@@ -217,58 +193,6 @@ export function StylePage({ brief, onBack, onNext }: Props) {
         </button>
       </div>
     </section>
-  );
-}
-
-// A slider from 0% to 100%, with "Not sure" (null). Unanswered counts as not sure.
-function ScaleInput({
-  label,
-  low,
-  high,
-  unit,
-  value,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  low: string;
-  high: string;
-  unit: string;
-  value: ScaleValue;
-  disabled: boolean;
-  onChange: (value: ScaleValue) => void;
-}) {
-  return (
-    <div className="scale">
-      <div className="scale-head">
-        <strong>{label}</strong>
-        <span className="scale-value">{value === null ? "Not sure" : `${value}% ${unit}`}</span>
-      </div>
-      <div className="scale-slider">
-        <span className="scale-end">{low}</span>
-        <input
-          type="range"
-          min={0}
-          max={100}
-          step={1}
-          value={value ?? 50}
-          disabled={disabled}
-          aria-label={`${label}: ${low} to ${high}`}
-          aria-valuetext={value === null ? "Not sure" : `${value}% ${unit}`}
-          onChange={(event) => onChange(Number(event.target.value))}
-        />
-        <span className="scale-end">{high}</span>
-      </div>
-      <button
-        type="button"
-        className={`scale-unsure ${value === null ? "selected" : ""}`}
-        aria-pressed={value === null}
-        disabled={disabled}
-        onClick={() => onChange(null)}
-      >
-        Not sure
-      </button>
-    </div>
   );
 }
 

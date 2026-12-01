@@ -5,17 +5,20 @@ import {
   getSite,
   saveGardenArea,
   saveSite,
+  saveSitePlot,
   siteFileUrl,
   uploadSiteFile,
   type Brief,
   type Climate,
   type PlaceResult,
   type Site,
+  type ScaleValue,
   type SiteFileKind,
 } from "./api";
 import { BriefSummary } from "./BriefSummary";
 import { LocationMap } from "./LocationMap";
 import { PlaceSearch } from "./PlaceSearch";
+import { ScaleInput } from "./ScaleInput";
 import "./site.css";
 
 const KIND_LABELS: Record<SiteFileKind, string> = {
@@ -94,6 +97,9 @@ export function SitePage({ brief, onBack, onNext }: Props) {
   const [kind, setKind] = useState<SiteFileKind>("sketch");
   const [uploading, setUploading] = useState(false);
   const [areaInput, setAreaInput] = useState("");
+  const [soil, setSoil] = useState<ScaleValue>(null);
+  const [density, setDensity] = useState<ScaleValue>(null);
+  const [plotLoaded, setPlotLoaded] = useState(false);
   const [areaSaved, setAreaSaved] = useState(false);
   const [savingArea, setSavingArea] = useState(false);
 
@@ -106,6 +112,18 @@ export function SitePage({ brief, onBack, onNext }: Props) {
       setClimateError(messageOf(err));
     }
   }
+
+  // The soil and density sliders save as they move, after a short pause. Not before the site has loaded,
+  // so an empty first render can never overwrite the saved values.
+  useEffect(() => {
+    if (!plotLoaded) return;
+    const timer = window.setTimeout(() => {
+      saveSitePlot(brief.id, { soilTexture: soil, vegetationDensity: density }).catch((err) =>
+        setError(messageOf(err)),
+      );
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [brief.id, plotLoaded, soil, density]);
 
   // The garden size is saved on its own, with its own button.
   async function handleSaveArea() {
@@ -130,6 +148,9 @@ export function SitePage({ brief, onBack, onNext }: Props) {
       .then((loaded) => {
         setSite(loaded);
         setAreaInput(loaded.gardenAreaM2 === null ? "" : String(loaded.gardenAreaM2));
+        setSoil(loaded.soilTexture);
+        setDensity(loaded.vegetationDensity);
+        setPlotLoaded(true);
         if (loaded.latitude !== null) void loadClimate();
       })
       .catch((err) => setError(messageOf(err)));
@@ -275,6 +296,28 @@ export function SitePage({ brief, onBack, onNext }: Props) {
                 </p>
               </>
             )}
+
+            <h4>Soil and vegetation</h4>
+            <div className="site-plot">
+              <ScaleInput
+                label="Soil"
+                low="Sandy"
+                high="Clay"
+                unit="clay"
+                value={soil}
+                disabled={!plotLoaded}
+                onChange={setSoil}
+              />
+              <ScaleInput
+                label="Vegetation density"
+                low="Open"
+                high="Dense"
+                unit="dense"
+                value={density}
+                disabled={!plotLoaded}
+                onChange={setDensity}
+              />
+            </div>
           </div>
         )}
       </div>
