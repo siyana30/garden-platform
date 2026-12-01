@@ -32,11 +32,12 @@ function plainResult(value: number | null, low: string, high: string, middle: st
 interface Props {
   brief: Brief;
   onBack: () => void;
+  onOpenPlan: () => void;
   onCompleted: () => void;
 }
 
 // Step 4: the overview. The site in plain terms and the chosen styles, as they looked on the style step.
-export function OverviewPage({ brief, onBack, onCompleted }: Props) {
+export function OverviewPage({ brief, onBack, onOpenPlan, onCompleted }: Props) {
   const [site, setSite] = useState<Site | null>(null);
   const [styles, setStyles] = useState<string[]>([]);
   const [usdaZone, setUsdaZone] = useState<string | null>(null);
@@ -154,6 +155,9 @@ export function OverviewPage({ brief, onBack, onCompleted }: Props) {
       </section>
 
       <div className="actions">
+        <button type="button" className="secondary" onClick={onOpenPlan}>
+          Open plan
+        </button>
         <button type="button" onClick={() => void handleComplete()} disabled={completing || loading}>
           {completing ? "Completing…" : "Complete project"}
         </button>

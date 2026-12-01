@@ -1,0 +1,40 @@
+/* The plan page takes the full width of the window. */
+.app:has(.plan-page) { max-width: none; }
+
+.plan-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 1rem;
+  align-items: start;
+}
+
+.plan-stage { padding: 0.5rem; min-height: 60vh; }
+
+.plan-canvas {
+  width: 100%;
+  height: auto;
+  display: block;
+  background: #f5f7f2;
+  cursor: default;
+}
+
+.plan-canvas-active { cursor: crosshair; }
+
+.plan-label { fill: #1d2a1f; paint-order: stroke; stroke: #ffffff; stroke-width: 3px; }
+.plan-length { fill: #2f6b3a; font-weight: 600; paint-order: stroke; stroke: #ffffff; stroke-width: 3px; }
+
+.plan-side { display: flex; flex-direction: column; gap: 0.75rem; }
+.plan-side h3 { margin: 0 0 0.4rem; }
+.plan-side .card { padding: 0.9rem; }
+
+.plan-row { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin: 0.4rem 0; }
+.plan-row input[type="text"] { flex: 1; min-width: 7rem; }
+
+.plan-shape-list { list-style: none; padding: 0; margin: 0.6rem 0 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.plan-shape-list li { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+
+.plan-actions { align-items: center; }
+
+@media (max-width: 900px) {
+  .plan-layout { grid-template-columns: 1fr; }
+}

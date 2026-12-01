@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type { Brief, ProjectSummary } from "./api";
 import { BriefForm } from "./BriefForm";
 import { OverviewPage } from "./OverviewPage";
+import { PlanPage } from "./PlanPage";
 import { ProjectsPage } from "./ProjectsPage";
 import { SitePage } from "./SitePage";
 import { StepIndicator } from "./StepIndicator";
@@ -13,7 +14,8 @@ type View =
   | { kind: "brief"; brief: Brief | null }
   | { kind: "site"; brief: Brief }
   | { kind: "style"; brief: Brief }
-  | { kind: "overview"; brief: Brief };
+  | { kind: "overview"; brief: Brief }
+  | { kind: "plan"; brief: Brief };
 
 // Walks a project through its four steps. The home page lists every project.
 export function ProjectFlow() {
@@ -42,6 +44,8 @@ export function ProjectFlow() {
   }
 
   const step = view.kind === "overview" ? 4 : view.kind === "style" ? 3 : view.kind === "site" ? 2 : 1;
+  // The plan comes after the four steps, so the step bar is not shown for it.
+  const showSteps = view.kind !== "plan";
 
   return (
     <>
@@ -50,7 +54,7 @@ export function ProjectFlow() {
           All projects
         </button>
       </div>
-      <StepIndicator current={step} />
+      {showSteps && <StepIndicator current={step} />}
 
       {view.kind === "brief" && (
         <BriefForm
@@ -77,8 +81,12 @@ export function ProjectFlow() {
         <OverviewPage
           brief={view.brief}
           onBack={() => setView({ kind: "style", brief: view.brief })}
-          onCompleted={() => setView({ kind: "home" })}
+          onOpenPlan={() => setView({ kind: "plan", brief: view.brief })}
+          onCompleted={() => setView({ kind: "plan", brief: view.brief })}
         />
+      )}
+      {view.kind === "plan" && (
+        <PlanPage brief={view.brief} onBack={() => setView({ kind: "overview", brief: view.brief })} />
       )}
     </>
   );

@@ -18,7 +18,7 @@ const route = (handler: Handler) => (req: Request, res: Response, next: NextFunc
 };
 
 // Every site route belongs to one brief. Check it belongs to the signed-in designer first.
-function ownsBrief(req: Request, res: Response, next: NextFunction) {
+export function ownsBrief(req: Request, res: Response, next: NextFunction) {
   const briefId = String(req.params.briefId);
   if (!UUID.test(briefId)) {
     res.status(404).json({ error: "Brief not found." });

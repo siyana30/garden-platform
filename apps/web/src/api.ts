@@ -257,3 +257,37 @@ export function saveStyles(briefId: string, styles: string[]): Promise<string[]>
 export function completeBrief(id: string): Promise<Brief> {
   return request(`/api/briefs/${id}/complete`, { method: "POST" });
 }
+
+export type PlanShapeKind = "boundary" | "building" | "patio" | "garage" | "tree" | "bed" | "other";
+
+// A shape on the plan. Points are in pixels of the base sketch.
+export interface PlanShape {
+  id: string;
+  kind: PlanShapeKind;
+  label: string;
+  points: [number, number][];
+}
+
+export interface Plan {
+  baseFileId: string | null;
+  metresPerPixel: number | null;
+  shapes: PlanShape[];
+}
+
+export function getPlan(briefId: string): Promise<Plan> {
+  return request(`/api/briefs/${briefId}/plan`);
+}
+
+export function savePlanScale(
+  briefId: string,
+  scale: { baseFileId: string | null; metresPerPixel: number | null },
+): Promise<Plan> {
+  return request(`/api/briefs/${briefId}/plan/scale`, { method: "PUT", body: JSON.stringify(scale) });
+}
+
+export function savePlanShapes(
+  briefId: string,
+  shapes: { kind: PlanShapeKind; label: string; points: [number, number][] }[],
+): Promise<Plan> {
+  return request(`/api/briefs/${briefId}/plan/shapes`, { method: "PUT", body: JSON.stringify({ shapes }) });
+}
