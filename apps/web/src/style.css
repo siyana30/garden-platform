@@ -70,3 +70,45 @@
   font-size: 0.92rem;
   font-weight: 600;
 }
+
+/* Plot scales (soil and vegetation density) */
+.plot-card h3 { margin-top: 0; }
+.scale + .scale { margin-top: 14px; }
+.scale-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 6px; }
+.scale-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.scale-step,
+.scale-unsure {
+  background: #ffffff;
+  color: #1d2a1f;
+  border: 1px solid #c4cdbf;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font: inherit;
+  cursor: pointer;
+}
+.scale-step { min-width: 40px; }
+.scale-step.selected,
+.scale-unsure.selected {
+  background: #2f6b3a;
+  border-color: #2f6b3a;
+  color: #ffffff;
+}
+.scale-step:disabled,
+.scale-unsure:disabled { opacity: 0.45; cursor: default; }
+
+/* Leaf rating (1 to 6) and the lifestyle tags under each style */
+.leaf-rating { display: inline-flex; gap: 2px; margin-bottom: 6px; }
+.leaf { width: 16px; height: 16px; fill: #c4cdbf; }
+.leaf.on { fill: #2f6b3a; }
+.style-option.selected .leaf { fill: rgba(255, 255, 255, 0.35); }
+.style-option.selected .leaf.on { fill: #ffffff; }
+.style-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.style-tag {
+  font-size: 12px;
+  border: 1px solid #2f6b3a;
+  border-radius: 999px;
+  padding: 2px 8px;
+  color: #2f6b3a;
+  background: #f1f6ef;
+}
+.style-option.selected .style-tag { background: #ffffff; color: #2f6b3a; }

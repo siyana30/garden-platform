@@ -102,7 +102,18 @@ export interface Site {
   latitude: number | null;
   longitude: number | null;
   elevationM: number | null;
+  soilTexture: number | null;
+  vegetationDensity: number | null;
   files: SiteFile[];
+}
+
+// A scale answer from 1 to 5, or null for "not sure".
+export type ScaleValue = number | null;
+
+export interface StyleRecommendation {
+  style: string;
+  leaves: number;
+  tags: string[];
 }
 
 export interface Climate {
@@ -188,6 +199,25 @@ export async function uploadSiteFile(briefId: string, file: File, kind: SiteFile
     throw new ApiError(data?.error ?? `The upload failed (${res.status}).`, res.status);
   }
   return data as SiteFile;
+}
+
+export function saveSitePlot(
+  briefId: string,
+  plot: { soilTexture: ScaleValue; vegetationDensity: ScaleValue },
+): Promise<Site> {
+  return request(`/api/briefs/${briefId}/site/plot`, { method: "PUT", body: JSON.stringify(plot) });
+}
+
+export function getRecommendations(
+  briefId: string,
+  plot: { soilTexture: ScaleValue; vegetationDensity: ScaleValue },
+): Promise<StyleRecommendation[]> {
+  const params = new URLSearchParams();
+  if (plot.soilTexture !== null) params.set("soilTexture", String(plot.soilTexture));
+  if (plot.vegetationDensity !== null) params.set("vegetationDensity", String(plot.vegetationDensity));
+  return request<{ styles: StyleRecommendation[] }>(
+    `/api/briefs/${briefId}/site/recommendations?${params.toString()}`,
+  ).then((data) => data.styles);
 }
 
 export function getStyles(briefId: string): Promise<string[]> {

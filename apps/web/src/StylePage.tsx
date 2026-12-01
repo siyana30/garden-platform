@@ -1,5 +1,15 @@
 import { useEffect, useState } from "react";
-import { getSite, getStyles, saveStyles, type Brief, type Site } from "./api";
+import {
+  getRecommendations,
+  getSite,
+  getStyles,
+  saveSitePlot,
+  saveStyles,
+  type Brief,
+  type ScaleValue,
+  type Site,
+  type StyleRecommendation,
+} from "./api";
 import { BriefSummary } from "./BriefSummary";
 import { GARDEN_STYLE_GROUPS, MAX_GARDEN_STYLES } from "./garden-styles";
 import "./style.css";
@@ -18,6 +28,10 @@ interface Props {
 export function StylePage({ brief, onBack, onNext }: Props) {
   const [site, setSite] = useState<Site | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
+  const [soil, setSoil] = useState<ScaleValue>(null);
+  const [density, setDensity] = useState<ScaleValue>(null);
+  const [recommendations, setRecommendations] = useState<Map<string, StyleRecommendation> | null>(null);
+  const [recommendationError, setRecommendationError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -29,10 +43,37 @@ export function StylePage({ brief, onBack, onNext }: Props) {
       .then(([loadedSite, styles]) => {
         setSite(loadedSite);
         setSelected(styles);
+        setSoil(loadedSite.soilTexture);
+        setDensity(loadedSite.vegetationDensity);
       })
       .catch((err) => setError(messageOf(err)))
       .finally(() => setLoading(false));
   }, [brief.id]);
+
+  const hasLocation = site !== null && site.latitude !== null;
+
+  // Recommendations refresh as the plot scales move. A short pause stops a request on every click.
+  useEffect(() => {
+    if (!hasLocation) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      getRecommendations(brief.id, { soilTexture: soil, vegetationDensity: density })
+        .then((list) => {
+          if (cancelled) return;
+          setRecommendations(new Map(list.map((item) => [item.style, item])));
+          setRecommendationError(null);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setRecommendations(null);
+          setRecommendationError(messageOf(err));
+        });
+    }, 300);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [brief.id, hasLocation, soil, density]);
 
   // Adding is blocked at the limit; removing is always allowed.
   function toggle(name: string) {
@@ -43,11 +84,24 @@ export function StylePage({ brief, onBack, onNext }: Props) {
     });
   }
 
+  function changeScale(setter: (value: ScaleValue) => void, value: ScaleValue) {
+    setSaved(false);
+    setter(value);
+  }
+
+  // Saves the plot scales and the chosen styles together.
+  async function saveAll(): Promise<string[]> {
+    if (site) {
+      await saveSitePlot(brief.id, { soilTexture: soil, vegetationDensity: density });
+    }
+    return saveStyles(brief.id, selected);
+  }
+
   async function handleSave() {
     setError(null);
     setSaving(true);
     try {
-      setSelected(await saveStyles(brief.id, selected));
+      setSelected(await saveAll());
       setSaved(true);
     } catch (err) {
       setError(messageOf(err));
@@ -56,12 +110,12 @@ export function StylePage({ brief, onBack, onNext }: Props) {
     }
   }
 
-  // Next step saves the styles, then opens the overview.
+  // Next step saves everything, then opens the overview.
   async function handleNext() {
     setError(null);
     setSaving(true);
     try {
-      setSelected(await saveStyles(brief.id, selected));
+      setSelected(await saveAll());
       onNext();
     } catch (err) {
       setError(messageOf(err));
@@ -87,9 +141,35 @@ export function StylePage({ brief, onBack, onNext }: Props) {
 
       {error && <p className="error" role="alert">{error}</p>}
 
+      <section className="card plot-card">
+        <h3>Plot</h3>
+        <ScaleInput
+          label="Soil"
+          low="Sandy"
+          high="Clay"
+          value={soil}
+          disabled={loading}
+          onChange={(value) => changeScale(setSoil, value)}
+        />
+        <ScaleInput
+          label="Vegetation density"
+          low="Open"
+          high="Dense"
+          value={density}
+          disabled={loading}
+          onChange={(value) => changeScale(setDensity, value)}
+        />
+      </section>
+
       <p className="muted">
         Choose up to {MAX_GARDEN_STYLES} styles. Selected: {selected.length} of {MAX_GARDEN_STYLES}.
       </p>
+      {!hasLocation && !loading && (
+        <p className="muted">Choose the location on the site map to see leaf ratings.</p>
+      )}
+      {hasLocation && recommendationError && (
+        <p className="muted" role="status">Leaf ratings are not available right now. {recommendationError}</p>
+      )}
 
       {GARDEN_STYLE_GROUPS.map((group) => (
         <section key={group.title} className="card style-group">
@@ -97,6 +177,7 @@ export function StylePage({ brief, onBack, onNext }: Props) {
           <div className="style-grid">
             {group.styles.map((style) => {
               const on = selected.includes(style.name);
+              const rating = recommendations?.get(style.name);
               return (
                 <button
                   type="button"
@@ -106,8 +187,16 @@ export function StylePage({ brief, onBack, onNext }: Props) {
                   disabled={loading || (!on && atLimit)}
                   onClick={() => toggle(style.name)}
                 >
+                  {rating && <LeafRating value={rating.leaves} />}
                   <strong>{style.name}</strong>
                   <span>{style.description}</span>
+                  {rating && rating.tags.length > 0 && (
+                    <span className="style-tags">
+                      {rating.tags.map((tag) => (
+                        <span key={tag} className="style-tag">{tag}</span>
+                      ))}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -125,5 +214,69 @@ export function StylePage({ brief, onBack, onNext }: Props) {
         </button>
       </div>
     </section>
+  );
+}
+
+// A scale from 1 to 5 with "Not sure" (null). Unanswered counts as not sure.
+function ScaleInput({
+  label,
+  low,
+  high,
+  value,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  low: string;
+  high: string;
+  value: ScaleValue;
+  disabled: boolean;
+  onChange: (value: ScaleValue) => void;
+}) {
+  return (
+    <div className="scale">
+      <div className="scale-head">
+        <strong>{label}</strong>
+        <span className="muted">
+          {low} ↔ {high}
+        </span>
+      </div>
+      <div className="scale-row" role="group" aria-label={label}>
+        {[1, 2, 3, 4, 5].map((step) => (
+          <button
+            type="button"
+            key={step}
+            className={`scale-step ${value === step ? "selected" : ""}`}
+            aria-pressed={value === step}
+            disabled={disabled}
+            onClick={() => onChange(step)}
+          >
+            {step}
+          </button>
+        ))}
+        <button
+          type="button"
+          className={`scale-unsure ${value === null ? "selected" : ""}`}
+          aria-pressed={value === null}
+          disabled={disabled}
+          onClick={() => onChange(null)}
+        >
+          Not sure
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// Six leaves, filled up to the rating. Decorative: the number is not read out.
+function LeafRating({ value }: { value: number }) {
+  return (
+    <span className="leaf-rating" aria-hidden="true">
+      {[1, 2, 3, 4, 5, 6].map((slot) => (
+        <svg key={slot} viewBox="0 0 24 24" className={slot <= value ? "leaf on" : "leaf"}>
+          <path d="M4 20C4 10 10 4 20 4c0 10-6 16-16 16z" />
+        </svg>
+      ))}
+    </span>
   );
 }

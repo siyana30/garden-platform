@@ -3,6 +3,7 @@ import { requireDesigner } from "../auth.js";
 import { pool } from "../db.js";
 import { summarizeClimate, type DailyRecords } from "../site-data.js";
 import { GARDEN_STYLES, MAX_GARDEN_STYLES } from "../garden-styles.js";
+import { recommendStyles } from "../recommend.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
@@ -53,6 +54,15 @@ interface SiteRow {
   latitude: number | null;
   longitude: number | null;
   elevation_m: number | null;
+  soil_texture: number | null;
+  vegetation_density: number | null;
+}
+
+// A scale answer is a whole number from 1 to 5, or null for "not sure".
+function parseScale(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1 && n <= 5 ? n : null;
 }
 
 interface FileRow {
@@ -77,7 +87,7 @@ function toFile(row: FileRow) {
 
 async function loadSite(briefId: string) {
   const { rows: siteRows } = await pool.query<SiteRow>(
-    "SELECT place_name, country, latitude, longitude, elevation_m FROM sites WHERE brief_id = $1",
+    "SELECT place_name, country, latitude, longitude, elevation_m, soil_texture, vegetation_density FROM sites WHERE brief_id = $1",
     [briefId],
   );
   const { rows: fileRows } = await pool.query<FileRow>(
@@ -91,6 +101,8 @@ async function loadSite(briefId: string) {
     latitude: site?.latitude ?? null,
     longitude: site?.longitude ?? null,
     elevationM: site?.elevation_m ?? null,
+    soilTexture: site?.soil_texture ?? null,
+    vegetationDensity: site?.vegetation_density ?? null,
     files: fileRows.map(toFile),
   };
 }
@@ -106,19 +118,28 @@ siteRouter.get(
   }),
 );
 
-// Height above sea level from the Copernicus 90 m terrain model (via Open-Meteo).
-// Returns null if the lookup fails, so saving the location never depends on it.
+// Height above sea level. Open-Meteo (Copernicus 90 m) first, then OpenTopoData (EU-DEM 25 m).
+// Returns null if both fail, so saving the location never depends on it.
 async function elevationAt(latitude: number, longitude: number): Promise<number | null> {
   try {
     const upstream = await fetch(
       `https://api.open-meteo.com/v1/elevation?latitude=${latitude}&longitude=${longitude}`,
     );
-    if (!upstream.ok) return null;
-    const data = (await upstream.json()) as { elevation?: unknown[] };
-    const value = data.elevation?.[0];
-    return typeof value === "number" && Number.isFinite(value) ? Math.round(value) : null;
+    if (!upstream.ok) throw new Error(`Open-Meteo returned ${upstream.status}`);
+    const value = ((await upstream.json()) as { elevation?: unknown[] }).elevation?.[0];
+    if (typeof value === "number" && Number.isFinite(value)) return Math.round(value);
+    throw new Error("Open-Meteo sent no elevation");
   } catch (err) {
-    console.error("Elevation lookup failed:", err);
+    console.warn("Elevation: Open-Meteo failed, trying OpenTopoData.", err);
+  }
+  try {
+    const upstream = await fetch(`https://api.opentopodata.org/v1/eudem25m?locations=${latitude},${longitude}`);
+    if (!upstream.ok) throw new Error(`OpenTopoData returned ${upstream.status}`);
+    const value = ((await upstream.json()) as { results?: { elevation?: unknown }[] }).results?.[0]?.elevation;
+    if (typeof value === "number" && Number.isFinite(value)) return Math.round(value);
+    throw new Error("OpenTopoData sent no elevation");
+  } catch (err) {
+    console.error("Elevation: both sources failed.", err);
     return null;
   }
 }
@@ -158,45 +179,114 @@ siteRouter.put(
   }),
 );
 
-// What we can already say about the place, from historical weather records (2015 to 2024).
-siteRouter.get(
-  "/climate",
-  route(async (_req, res) => {
-    const { rows } = await pool.query<SiteRow>("SELECT latitude, longitude FROM sites WHERE brief_id = $1", [
-      res.locals.briefId,
-    ]);
-    const site = rows[0];
-    if (!site || site.latitude === null || site.longitude === null) {
+// Soil and vegetation density for the site, saved from the style step.
+siteRouter.put(
+  "/plot",
+  route(async (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const soil = parseScale(body.soilTexture);
+    const density = parseScale(body.vegetationDensity);
+    const soilGiven = body.soilTexture !== null && body.soilTexture !== undefined && body.soilTexture !== "";
+    const densityGiven = body.vegetationDensity !== null && body.vegetationDensity !== undefined && body.vegetationDensity !== "";
+    if ((soilGiven && soil === null) || (densityGiven && density === null)) {
+      res.status(400).json({ error: "The scales run from 1 to 5." });
+      return;
+    }
+    const result = await pool.query(
+      "UPDATE sites SET soil_texture = $2, vegetation_density = $3, updated_at = now() WHERE brief_id = $1",
+      [res.locals.briefId, soil, density],
+    );
+    if (result.rowCount === 0) {
       res.status(400).json({ error: "Choose the location first." });
       return;
     }
+    res.json(await loadSite(res.locals.briefId));
+  }),
+);
 
-    const url =
-      "https://archive-api.open-meteo.com/v1/archive" +
-      `?latitude=${site.latitude}&longitude=${site.longitude}` +
-      `&start_date=${CLIMATE_FROM}&end_date=${climateTo()}` +
-      "&daily=temperature_2m_min,temperature_2m_mean,temperature_2m_max,precipitation_sum," +
-      "sunshine_duration,et0_fao_evapotranspiration&timezone=auto";
+// What we can already say about the place, from historical weather records (2015 to 2024).
+// Weather history is cached for a day, since the record changes slowly.
+type ClimateResult = ReturnType<typeof summarizeClimate> & { source: string };
+const climateCache = new Map<string, { at: number; result: ClimateResult }>();
+const CLIMATE_CACHE_MS = 24 * 60 * 60 * 1000;
 
-    let daily: DailyRecords | undefined;
+async function climateFor(latitude: number, longitude: number): Promise<ClimateResult> {
+  const key = `${latitude},${longitude}`;
+  const cached = climateCache.get(key);
+  if (cached && Date.now() - cached.at < CLIMATE_CACHE_MS) return cached.result;
+
+  const url =
+    "https://archive-api.open-meteo.com/v1/archive" +
+    `?latitude=${latitude}&longitude=${longitude}` +
+    `&start_date=${CLIMATE_FROM}&end_date=${climateTo()}` +
+    "&daily=temperature_2m_min,temperature_2m_mean,temperature_2m_max,precipitation_sum," +
+    "sunshine_duration,et0_fao_evapotranspiration&timezone=auto";
+  const upstream = await fetch(url);
+  if (!upstream.ok) throw new Error(`Open-Meteo returned ${upstream.status}`);
+  const daily = ((await upstream.json()) as { daily?: DailyRecords }).daily;
+  if (!daily) throw new Error("Open-Meteo sent no data");
+
+  const result: ClimateResult = {
+    ...summarizeClimate(daily),
+    source: "Weather history: Open-Meteo (ERA5 reanalysis). Estimates, not a survey.",
+  };
+  climateCache.set(key, { at: Date.now(), result });
+  return result;
+}
+
+async function siteCoordinates(briefId: string) {
+  const { rows } = await pool.query<SiteRow>(
+    "SELECT latitude, longitude, soil_texture, vegetation_density FROM sites WHERE brief_id = $1",
+    [briefId],
+  );
+  const site = rows[0];
+  return site && site.latitude !== null && site.longitude !== null ? site : null;
+}
+
+siteRouter.get(
+  "/climate",
+  route(async (_req, res) => {
+    const site = await siteCoordinates(res.locals.briefId);
+    if (!site) {
+      res.status(400).json({ error: "Choose the location first." });
+      return;
+    }
     try {
-      const upstream = await fetch(url);
-      if (!upstream.ok) throw new Error(`Open-Meteo returned ${upstream.status}`);
-      daily = ((await upstream.json()) as { daily?: DailyRecords }).daily;
+      res.json(await climateFor(site.latitude!, site.longitude!));
+    } catch (err) {
+      console.error("Climate lookup failed:", err);
+      res.status(502).json({ error: "The weather service is not available right now. Try again later." });
+    }
+  }),
+);
+
+// Style recommendations: the site's climate, the plot inputs (from the query, so the page can
+// update as the scales move) and the brief's lifestyle tags.
+siteRouter.get(
+  "/recommendations",
+  route(async (req, res) => {
+    const site = await siteCoordinates(res.locals.briefId);
+    if (!site) {
+      res.status(400).json({ error: "Choose the location first." });
+      return;
+    }
+    let climate: ClimateResult;
+    try {
+      climate = await climateFor(site.latitude!, site.longitude!);
     } catch (err) {
       console.error("Climate lookup failed:", err);
       res.status(502).json({ error: "The weather service is not available right now. Try again later." });
       return;
     }
-    if (!daily) {
-      res.status(502).json({ error: "The weather service sent no data for this place." });
-      return;
-    }
-
-    res.json({
-      ...summarizeClimate(daily),
-      source: "Weather history: Open-Meteo (ERA5 reanalysis). Estimates, not a survey.",
-    });
+    const { rows } = await pool.query<{ lifestyle_tags: string[] }>(
+      "SELECT lifestyle_tags FROM briefs WHERE id = $1",
+      [res.locals.briefId],
+    );
+    const plot = {
+      soilTexture: parseScale(req.query.soilTexture),
+      vegetationDensity: parseScale(req.query.vegetationDensity),
+    };
+    res.json({ styles: recommendStyles(climate, plot, rows[0]?.lifestyle_tags ?? []) });
   }),
 );
 
