@@ -101,11 +101,25 @@
   margin: 0;
 }
 
+/* Four columns: the two headline tiles span two each, so the smaller tiles beneath line up. */
 .site-facts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.6rem;
   margin: 0;
+}
+
+.site-facts .fact-big {
+  grid-column: span 2;
+  padding: 1rem 1.1rem;
+}
+
+.site-facts .fact-big dd {
+  font-size: 2rem;
+}
+
+@media (max-width: 640px) {
+  .site-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 .site-facts div {
@@ -183,3 +197,7 @@
   font-size: 0.78rem;
   color: #5b6a5e;
 }
+
+/* Garden size input */
+.site-area { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem; }
+.site-area input[type="number"] { width: 10rem; }

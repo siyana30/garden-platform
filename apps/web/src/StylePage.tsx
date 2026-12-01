@@ -141,8 +141,9 @@ export function StylePage({ brief, onBack, onNext }: Props) {
 
       {error && <p className="error" role="alert">{error}</p>}
 
-      <section className="card plot-card" aria-label="Plot at the location">
-        <h3>Plot{location ? ` at ${location}` : ""}</h3>
+      <section className="card plot-card" aria-label="Location conditions">
+        <h3>Location{location ? `: ${location}` : ""}</h3>
+        <p className="muted small">What the site itself is like. This shapes which styles suit it.</p>
         <ScaleInput
           label="Soil"
           low="Sandy"

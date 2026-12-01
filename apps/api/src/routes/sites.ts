@@ -56,6 +56,7 @@ interface SiteRow {
   elevation_m: number | null;
   soil_texture: number | null;
   vegetation_density: number | null;
+  garden_area_m2: number | null;
 }
 
 // A slider answer is a whole percentage from 0 to 100, or null for "not sure".
@@ -87,7 +88,7 @@ function toFile(row: FileRow) {
 
 async function loadSite(briefId: string) {
   const { rows: siteRows } = await pool.query<SiteRow>(
-    "SELECT place_name, country, latitude, longitude, elevation_m, soil_texture, vegetation_density FROM sites WHERE brief_id = $1",
+    "SELECT place_name, country, latitude, longitude, elevation_m, soil_texture, vegetation_density, garden_area_m2 FROM sites WHERE brief_id = $1",
     [briefId],
   );
   const { rows: fileRows } = await pool.query<FileRow>(
@@ -103,6 +104,7 @@ async function loadSite(briefId: string) {
     elevationM: site?.elevation_m ?? null,
     soilTexture: site?.soil_texture ?? null,
     vegetationDensity: site?.vegetation_density ?? null,
+    gardenAreaM2: site?.garden_area_m2 ?? null,
     files: fileRows.map(toFile),
   };
 }
@@ -175,6 +177,29 @@ siteRouter.put(
          updated_at = now()`,
       [res.locals.briefId, placeName, country, latitude, longitude, storedElevation],
     );
+    res.json(await loadSite(res.locals.briefId));
+  }),
+);
+
+// Total garden area in square metres, saved from the site step. Null clears it.
+siteRouter.put(
+  "/area",
+  route(async (req, res) => {
+    const raw = (req.body ?? {}).gardenAreaM2;
+    const empty = raw === null || raw === undefined || raw === "";
+    const area = empty ? null : Number(raw);
+    if (!empty && (!Number.isInteger(area) || area! < 1 || area! > 1000000)) {
+      res.status(400).json({ error: "Enter the garden area in whole square metres (1 to 1,000,000)." });
+      return;
+    }
+    const result = await pool.query(
+      "UPDATE sites SET garden_area_m2 = $2, updated_at = now() WHERE brief_id = $1",
+      [res.locals.briefId, area],
+    );
+    if (result.rowCount === 0) {
+      res.status(400).json({ error: "Choose the location first." });
+      return;
+    }
     res.json(await loadSite(res.locals.briefId));
   }),
 );

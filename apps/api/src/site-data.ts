@@ -31,6 +31,8 @@ export interface ClimateSummary {
   averageSummerEvaporationMm: number | null; // plant water loss, June to August
   averageSummerWaterDeficitMm: number | null; // evaporation not covered by rain
   averageSunshineHoursPerYear: number | null;
+  highestTemperatureC: number | null; // the hottest day in the years counted
+  highestTemperatureDate: string | null; // e.g. "12 Jul 2021"
 }
 
 // A year counts only if most of its days have data, so partial years do not skew the averages.
@@ -42,6 +44,11 @@ const FROST_C = 0;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const round1 = (value: number) => Math.round(value * 10) / 10;
+// "2021-07-12" becomes "12 Jul 2021".
+const formatDate = (iso: string) => {
+  const [year, month, day] = iso.split("-");
+  return `${Number(day)} ${MONTHS[Number(month) - 1]} ${year}`;
+};
 const mean = (values: number[]) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : null);
 const numbers = (values: (number | null)[]) => values.filter((v): v is number => typeof v === "number");
 
@@ -184,6 +191,14 @@ export function summarizeClimate(daily: DailyRecords): ClimateSummary {
   const summerEvap = mean(pick("summerEt0") as number[]);
   const summerRainShare = summerRain !== null && meanRain ? (summerRain / meanRain) * 100 : null;
 
+  // The single hottest day across the complete years.
+  let hottest: { max: number; date: string } | null = null;
+  for (const [, days] of complete) {
+    for (const day of days) {
+      if (day.max !== null && (hottest === null || day.max > hottest.max)) hottest = { max: day.max, date: day.date };
+    }
+  }
+
   const lastFrostMedian = median(lastFrosts);
   const firstFrostMedian = median(firstFrosts);
 
@@ -207,5 +222,7 @@ export function summarizeClimate(daily: DailyRecords): ClimateSummary {
     averageSummerEvaporationMm: summerEvap === null ? null : Math.round(summerEvap),
     averageSummerWaterDeficitMm: deficits.length ? Math.round(mean(deficits)!) : null,
     averageSunshineHoursPerYear: sunHours.length ? Math.round(mean(sunHours)!) : null,
+    highestTemperatureC: hottest ? round1(hottest.max) : null,
+    highestTemperatureDate: hottest ? formatDate(hottest.date) : null,
   };
 }

@@ -3,6 +3,7 @@ import {
   deleteSiteFile,
   getClimate,
   getSite,
+  saveGardenArea,
   saveSite,
   siteFileUrl,
   uploadSiteFile,
@@ -32,14 +33,18 @@ function messageOf(err: unknown): string {
 const show = (value: number | null, unit: string) => (value === null ? "No data" : `${value} ${unit}`);
 
 // The climate figures as cards: label, value and a short note where one helps.
-function siteFacts(c: Climate, elevationM: number | null): { label: string; value: string; note?: string }[] {
+// "big" tiles are the two headline figures; the rest are the smaller tiles beneath them.
+function siteFacts(
+  c: Climate,
+  elevationM: number | null,
+): { label: string; value: string; note?: string; big?: boolean }[] {
   const dryRecord =
     c.longestDrySpellDays !== null && c.longestDrySpellYear !== null
       ? `Record: ${c.longestDrySpellDays} days without rain, in ${c.longestDrySpellYear}`
       : undefined;
   return [
-    { label: "Height above sea level", value: show(elevationM, "m") },
-    { label: "USDA zone (estimate)", value: c.usdaZoneEstimate ?? "No data" },
+    { label: "Height above sea level", value: show(elevationM, "m"), big: true },
+    { label: "USDA zone (estimate)", value: c.usdaZoneEstimate ?? "No data", big: true },
     { label: "Average coldest night", value: show(c.averageColdestNightC, "°C") },
     { label: "Mean annual temperature", value: show(c.meanAnnualTemperatureC, "°C") },
     { label: "Average annual rainfall", value: show(c.averageAnnualPrecipitationMm, "mm") },
@@ -56,6 +61,11 @@ function siteFacts(c: Climate, elevationM: number | null): { label: string; valu
         c.averageSummerWaterDeficitMm !== null ? `${c.averageSummerWaterDeficitMm} mm not covered by rain` : undefined,
     },
     { label: "Days above 30 °C", value: show(c.averageHotDaysPerYear, "a year") },
+    {
+      label: "Highest recorded temperature",
+      value: show(c.highestTemperatureC, "°C"),
+      note: c.highestTemperatureDate ? `On ${c.highestTemperatureDate}` : undefined,
+    },
     { label: "Last spring frost", value: c.typicalLastSpringFrost ?? "No data" },
     { label: "First autumn frost", value: c.typicalFirstAutumnFrost ?? "No data" },
     { label: "Frost-free days", value: show(c.averageFrostFreeDays, "days") },
@@ -83,6 +93,9 @@ export function SitePage({ brief, onBack, onNext }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [kind, setKind] = useState<SiteFileKind>("sketch");
   const [uploading, setUploading] = useState(false);
+  const [areaInput, setAreaInput] = useState("");
+  const [areaSaved, setAreaSaved] = useState(false);
+  const [savingArea, setSavingArea] = useState(false);
 
   async function loadClimate() {
     setClimateError(null);
@@ -94,10 +107,29 @@ export function SitePage({ brief, onBack, onNext }: Props) {
     }
   }
 
+  // The garden size is saved on its own, with its own button.
+  async function handleSaveArea() {
+    setError(null);
+    setSavingArea(true);
+    try {
+      const trimmed = areaInput.trim();
+      const saved = await saveGardenArea(brief.id, trimmed === "" ? null : Number(trimmed));
+      setSite(saved);
+      setAreaInput(saved.gardenAreaM2 === null ? "" : String(saved.gardenAreaM2));
+      setAreaSaved(true);
+    } catch (err) {
+      setAreaSaved(false);
+      setError(messageOf(err));
+    } finally {
+      setSavingArea(false);
+    }
+  }
+
   useEffect(() => {
     getSite(brief.id)
       .then((loaded) => {
         setSite(loaded);
+        setAreaInput(loaded.gardenAreaM2 === null ? "" : String(loaded.gardenAreaM2));
         if (loaded.latitude !== null) void loadClimate();
       })
       .catch((err) => setError(messageOf(err)));
@@ -226,7 +258,7 @@ export function SitePage({ brief, onBack, onNext }: Props) {
               <>
                 <dl className="site-facts">
                   {siteFacts(climate, site?.elevationM ?? null).map((fact) => (
-                    <div key={fact.label}>
+                    <div key={fact.label} className={fact.big ? "fact-big" : undefined}>
                       <dt>{fact.label}</dt>
                       <dd>{fact.value}</dd>
                       {fact.note && <p className="fact-note">{fact.note}</p>}
@@ -289,6 +321,32 @@ export function SitePage({ brief, onBack, onNext }: Props) {
             ))}
           </ul>
         )}
+
+          <h4>Garden size</h4>
+          <p className="muted small">
+            The total area of the garden we will design, in square metres. It shows how big the whole space is.
+          </p>
+          <div className="site-area">
+            <input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              step={1}
+              placeholder="e.g. 450"
+              aria-label="Garden area in square metres"
+              value={areaInput}
+              onChange={(event) => {
+                setAreaInput(event.target.value);
+                setAreaSaved(false);
+              }}
+            />
+            <span className="muted">m²</span>
+            <button type="button" className="secondary" onClick={() => void handleSaveArea()} disabled={savingArea || !hasLocation}>
+              {savingArea ? "Saving…" : "Save size"}
+            </button>
+            {areaSaved && <span className="muted">Saved</span>}
+          </div>
+          {!hasLocation && <p className="muted small">Choose the location first.</p>}
       </div>
       <div className="actions">
         <button type="button" onClick={() => void handleNext()}>

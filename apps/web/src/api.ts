@@ -104,6 +104,7 @@ export interface Site {
   elevationM: number | null;
   soilTexture: number | null;
   vegetationDensity: number | null;
+  gardenAreaM2: number | null;
   files: SiteFile[];
 }
 
@@ -136,6 +137,8 @@ export interface Climate {
   averageSummerEvaporationMm: number | null;
   averageSummerWaterDeficitMm: number | null;
   averageSunshineHoursPerYear: number | null;
+  highestTemperatureC: number | null;
+  highestTemperatureDate: string | null;
   source: string;
 }
 
@@ -199,6 +202,13 @@ export async function uploadSiteFile(briefId: string, file: File, kind: SiteFile
     throw new ApiError(data?.error ?? `The upload failed (${res.status}).`, res.status);
   }
   return data as SiteFile;
+}
+
+export function saveGardenArea(briefId: string, gardenAreaM2: number | null): Promise<Site> {
+  return request(`/api/briefs/${briefId}/site/area`, {
+    method: "PUT",
+    body: JSON.stringify({ gardenAreaM2 }),
+  });
 }
 
 export function saveSitePlot(
