@@ -205,3 +205,18 @@
   .plan-inspector { width: auto; left: 16px; right: 16px; top: auto; bottom: 90px; max-height: 40vh; }
   .plan-zoom { top: auto; bottom: 16px; right: 16px; }
 }
+
+/* North direction popover, under the zoom controls */
+.plan-compass-pop {
+  position: absolute;
+  top: 72px;
+  right: 16px;
+  padding: 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  align-items: center;
+  z-index: 3;
+}
+.plan-compass-pop input[type="number"] { width: 7rem; }
+.plan-dial { cursor: pointer; touch-action: none; }

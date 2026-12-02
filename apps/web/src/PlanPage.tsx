@@ -150,6 +150,8 @@ export function PlanPage({ brief, onBack }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [listOpen, setListOpen] = useState(true);
+  const [northDeg, setNorthDeg] = useState(0);
+  const [compassOpen, setCompassOpen] = useState(false);
 
   const [view, setView] = useState<View>({ zoom: 1, tx: 0, ty: 0 });
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -179,6 +181,7 @@ export function PlanPage({ brief, onBack }: Props) {
         const firstImage = loadedSite.files.find((f) => f.mimeType.startsWith("image/"));
         setBaseFileId(plan.baseFileId ?? firstImage?.id ?? null);
         setMetresPerPixel(plan.metresPerPixel);
+        setNorthDeg(plan.northDeg ?? 0);
         setShapes(plan.shapes);
         if (plan.canvasWidth && plan.canvasHeight) {
           setCanvas({ w: plan.canvasWidth, h: plan.canvasHeight });
@@ -456,6 +459,13 @@ export function PlanPage({ brief, onBack }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   });
 
+  // Sets which way north points on the plan. The plan itself is not turned.
+  function changeNorth(degrees: number) {
+    const normal = ((Math.round(degrees) % 360) + 360) % 360;
+    setNorthDeg(normal);
+    setScaleDirty(true);
+  }
+
   function zoomBy(factor: number) {
     if (size.w === 0) return;
     setView((current) => zoomAt(current, size.w / 2, size.h / 2, factor));
@@ -482,7 +492,7 @@ export function PlanPage({ brief, onBack }: Props) {
     setError(null);
     try {
       // Save the scale and size first, so nothing about the plan depends on the sketch file.
-      await savePlanScale(brief.id, { baseFileId, metresPerPixel, canvasWidth: W, canvasHeight: H });
+      await savePlanScale(brief.id, { baseFileId, metresPerPixel, canvasWidth: W, canvasHeight: H, northDeg });
       await deleteSiteFile(brief.id, baseFileId);
       setSite((current) => (current ? { ...current, files: current.files.filter((f) => f.id !== baseFileId) } : current));
       setBaseFileId(null);
@@ -504,7 +514,7 @@ export function PlanPage({ brief, onBack }: Props) {
     try {
       let latest: Plan | null = null;
       if (scaleDirty) {
-        latest = await savePlanScale(brief.id, { baseFileId, metresPerPixel, canvasWidth: W, canvasHeight: H });
+        latest = await savePlanScale(brief.id, { baseFileId, metresPerPixel, canvasWidth: W, canvasHeight: H, northDeg });
       }
       if (shapesDirty) {
         latest = await savePlanShapes(
@@ -693,6 +703,16 @@ export function PlanPage({ brief, onBack }: Props) {
       </aside>
 
       <div className="plan-zoom card" aria-label="Zoom">
+        <button
+          type="button"
+          className="plan-icon"
+          aria-label="North direction"
+          title="North direction"
+          aria-expanded={compassOpen}
+          onClick={() => setCompassOpen(!compassOpen)}
+        >
+          <CompassIcon degrees={northDeg} />
+        </button>
         <button type="button" className="plan-icon" onClick={() => zoomBy(1 / 1.25)} aria-label="Zoom out">
           <MinusIcon />
         </button>
@@ -704,6 +724,22 @@ export function PlanPage({ brief, onBack }: Props) {
           Fit
         </button>
       </div>
+
+      {compassOpen && (
+        <div className="plan-compass-pop card">
+          <CompassDial degrees={northDeg} onChange={changeNorth} />
+          <label className="plan-field">
+            North, degrees from the top of the plan
+            <input
+              type="number"
+              min={0}
+              max={359}
+              value={northDeg}
+              onChange={(e) => changeNorth(Number(e.target.value) || 0)}
+            />
+          </label>
+        </div>
+      )}
 
       {error && (
         <p className="error plan-error" role="alert">
@@ -880,6 +916,59 @@ export function PlanPage({ brief, onBack }: Props) {
         ))}
       </nav>
     </section>
+  );
+}
+
+// The compass icon: its needle turns to show where north is on the plan.
+function CompassIcon({ degrees }: { degrees: number }) {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      <g transform={`rotate(${degrees} 12 12)`}>
+        <path d="M12 4 L14.5 12 L12 12 L9.5 12 Z" fill="#b4442c" />
+        <path d="M12 20 L14.5 12 L9.5 12 Z" fill="currentColor" />
+      </g>
+    </svg>
+  );
+}
+
+// A dial to set north: drag around it, or type the degrees.
+function CompassDial({ degrees, onChange }: { degrees: number; onChange: (degrees: number) => void }) {
+  const ref = useRef<SVGSVGElement>(null);
+  function angleFrom(event: ReactPointerEvent<SVGSVGElement>): number {
+    const rect = ref.current?.getBoundingClientRect();
+    if (!rect) return degrees;
+    const dx = event.clientX - (rect.left + rect.width / 2);
+    const dy = event.clientY - (rect.top + rect.height / 2);
+    return (Math.atan2(dx, -dy) * 180) / Math.PI; // 0 is up, clockwise
+  }
+  return (
+    <svg
+      ref={ref}
+      width="140"
+      height="140"
+      viewBox="-50 -50 100 100"
+      className="plan-dial"
+      role="slider"
+      aria-label="North direction"
+      aria-valuemin={0}
+      aria-valuemax={359}
+      aria-valuenow={degrees}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        onChange(angleFrom(e));
+      }}
+      onPointerMove={(e) => {
+        if (e.buttons === 1) onChange(angleFrom(e));
+      }}
+    >
+      <circle r="44" fill="#ffffff" stroke="#c4cdbf" strokeWidth="2" />
+      <text y="-30" textAnchor="middle" fontSize="11" fontWeight="700" fill="#1d2a1f">N</text>
+      <g transform={`rotate(${degrees})`}>
+        <path d="M0 -34 L8 0 L-8 0 Z" fill="#b4442c" />
+        <path d="M0 34 L8 0 L-8 0 Z" fill="#9aa29a" />
+      </g>
+    </svg>
   );
 }
 

@@ -31,7 +31,14 @@ interface SiteScaleRow {
   plan_metres_per_pixel: number | null;
   plan_canvas_width: number | null;
   plan_canvas_height: number | null;
+  plan_north_deg: number | null;
 }
+
+const optionalAngle = (value: unknown): number | null | "invalid" => {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 && n < 360 ? n : "invalid";
+};
 
 const optionalPixels = (value: unknown): number | null | "invalid" => {
   if (value === null || value === undefined || value === "") return null;
@@ -41,7 +48,7 @@ const optionalPixels = (value: unknown): number | null | "invalid" => {
 
 async function loadPlan(briefId: string) {
   const { rows: siteRows } = await pool.query<SiteScaleRow>(
-    "SELECT plan_base_file_id, plan_metres_per_pixel, plan_canvas_width, plan_canvas_height FROM sites WHERE brief_id = $1",
+    "SELECT plan_base_file_id, plan_metres_per_pixel, plan_canvas_width, plan_canvas_height, plan_north_deg FROM sites WHERE brief_id = $1",
     [briefId],
   );
   const { rows: shapes } = await pool.query<ShapeRow>(
@@ -53,6 +60,7 @@ async function loadPlan(briefId: string) {
     metresPerPixel: siteRows[0]?.plan_metres_per_pixel ?? null,
     canvasWidth: siteRows[0]?.plan_canvas_width ?? null,
     canvasHeight: siteRows[0]?.plan_canvas_height ?? null,
+    northDeg: siteRows[0]?.plan_north_deg ?? null,
     shapes: shapes.map((s) => ({ id: s.id, kind: s.kind, label: s.label, points: s.points, radiusM: s.radius_m })),
   };
 }
@@ -87,6 +95,11 @@ planRouter.put(
       res.status(400).json({ error: "The plan size must be a whole number of pixels." });
       return;
     }
+    const north = optionalAngle(body.northDeg);
+    if (north === "invalid") {
+      res.status(400).json({ error: "North must be an angle from 0 to 359 degrees." });
+      return;
+    }
     if (baseFileId !== null) {
       const { rows } = await pool.query("SELECT 1 FROM site_files WHERE id = $1 AND brief_id = $2", [
         baseFileId,
@@ -101,9 +114,10 @@ planRouter.put(
       `UPDATE sites SET plan_base_file_id = $2, plan_metres_per_pixel = $3,
          plan_canvas_width = COALESCE($4, plan_canvas_width),
          plan_canvas_height = COALESCE($5, plan_canvas_height),
+         plan_north_deg = COALESCE($6, plan_north_deg),
          updated_at = now()
        WHERE brief_id = $1`,
-      [res.locals.briefId, baseFileId, metres, width, height],
+      [res.locals.briefId, baseFileId, metres, width, height, north],
     );
     if (result.rowCount === 0) {
       res.status(400).json({ error: "Choose the location first." });

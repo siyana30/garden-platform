@@ -275,6 +275,8 @@ export interface Plan {
   metresPerPixel: number | null;
   canvasWidth: number | null;
   canvasHeight: number | null;
+  // Degrees clockwise from the top of the sketch to north. Null means not set.
+  northDeg: number | null;
   shapes: PlanShape[];
 }
 
@@ -289,6 +291,7 @@ export function savePlanScale(
     metresPerPixel: number | null;
     canvasWidth?: number | null;
     canvasHeight?: number | null;
+    northDeg?: number | null;
   },
 ): Promise<Plan> {
   return request(`/api/briefs/${briefId}/plan/scale`, { method: "PUT", body: JSON.stringify(scale) });
