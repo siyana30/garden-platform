@@ -258,3 +258,5 @@ button.plan-step:hover { border-color: #2f6b3a; }
 }
 .plan-compass-pop input[type="number"] { width: 7rem; }
 .plan-dial { cursor: pointer; touch-action: none; }
+
+.plan-check { display: flex; align-items: center; gap: 0.4rem; font-size: 0.9rem; cursor: pointer; }

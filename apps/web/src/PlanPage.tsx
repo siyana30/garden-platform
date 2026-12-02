@@ -126,6 +126,54 @@ const centre = (points: Point[]): Point => [
 
 const toSvg = (points: Point[]) => points.map((p) => p.join(",")).join(" ");
 
+// A smooth curve through the points. Each segment becomes a cubic Bézier, so the curve passes through every point.
+function curveSegments(points: Point[], closed: boolean): [Point, Point, Point, Point][] {
+  const n = points.length;
+  const at = (i: number): Point => points[closed ? (i + n) % n : Math.min(Math.max(i, 0), n - 1)];
+  const segments: [Point, Point, Point, Point][] = [];
+  const count = closed ? n : n - 1;
+  for (let i = 0; i < count; i++) {
+    const p0 = at(i - 1);
+    const p1 = at(i);
+    const p2 = at(i + 1);
+    const p3 = at(i + 2);
+    const c1: Point = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+    const c2: Point = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    segments.push([p1, c1, c2, p2]);
+  }
+  return segments;
+}
+
+// The SVG path for a shape: straight edges, or smooth curves through the points.
+function shapePath(points: Point[], smooth: boolean, closed: boolean): string {
+  if (!smooth) {
+    return `M ${points.map((p) => p.join(" ")).join(" L ")}${closed ? " Z" : ""}`;
+  }
+  let d = `M ${points[0][0]} ${points[0][1]}`;
+  for (const [, c1, c2, end] of curveSegments(points, closed)) {
+    d += ` C ${c1[0]} ${c1[1]} ${c2[0]} ${c2[1]} ${end[0]} ${end[1]}`;
+  }
+  return closed ? `${d} Z` : d;
+}
+
+// Points along the outline, for lengths and areas. Curved shapes are sampled along their curves.
+function outlineOf(points: Point[], smooth: boolean): Point[] {
+  if (!smooth) return points;
+  const steps = 16;
+  const outline: Point[] = [];
+  for (const [p0, c1, c2, p3] of curveSegments(points, true)) {
+    for (let s = 0; s < steps; s++) {
+      const t = s / steps;
+      const u = 1 - t;
+      outline.push([
+        u * u * u * p0[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * p3[0],
+        u * u * u * p0[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * p3[1],
+      ]);
+    }
+  }
+  return outline;
+}
+
 // Zooms by a factor, keeping the point under the cursor in place.
 function zoomAt(view: View, sx: number, sy: number, factor: number): View {
   const zoom = clampZoom(view.zoom * factor);
@@ -156,6 +204,7 @@ export function PlanPage({ brief, onBack }: Props) {
   const [tool, setTool] = useState<Tool>("select");
   const [drawPoints, setDrawPoints] = useState<Point[]>([]);
   const [drawName, setDrawName] = useState("");
+  const [drawCurved, setDrawCurved] = useState(false);
   const [scalePoints, setScalePoints] = useState<Point[]>([]);
   const [scaleDistance, setScaleDistance] = useState("");
   const [treeDiameter, setTreeDiameter] = useState("6");
@@ -344,7 +393,7 @@ export function PlanPage({ brief, onBack }: Props) {
       setError("Enter the crown diameter in metres.");
       return;
     }
-    const shape: PlanShape = { id: newId(), kind: "tree", label: "", points: [point], radiusM: diameter / 2 };
+    const shape: PlanShape = { id: newId(), kind: "tree", label: "", points: [point], radiusM: diameter / 2, smooth: false };
     recordEdit();
     setShapes((current) => [...current, shape]);
     setShapesDirty(true);
@@ -408,6 +457,7 @@ export function PlanPage({ brief, onBack }: Props) {
       label: drawName.trim() || KIND_LABELS[kind],
       points: drawPoints,
       radiusM: null,
+      smooth: drawCurved,
     };
     // A plan has one fence (boundary), so drawing a new one replaces the old.
     recordEdit();
@@ -580,7 +630,7 @@ export function PlanPage({ brief, onBack }: Props) {
       if (shapesDirty) {
         await savePlanShapes(
           brief.id,
-          shapes.map(({ kind, label, points, radiusM }) => ({ kind, label, points, radiusM })),
+          shapes.map(({ kind, label, points, radiusM, smooth }) => ({ kind, label, points, radiusM, smooth })),
         );
       }
       // Only what was sent is marked saved. A change made during the save stays unsaved.
@@ -624,8 +674,8 @@ export function PlanPage({ brief, onBack }: Props) {
   }, [unsaved]);
 
   const fmtM = (value: number) => `${value.toFixed(1)} m`;
-  const perimeter = boundary && metresPerPixel !== null ? pathLength(boundary.points, true) * metresPerPixel : null;
-  const boundaryArea = boundary && metresPerPixel !== null ? polygonArea(boundary.points) * metresPerPixel ** 2 : null;
+  const perimeter = boundary && metresPerPixel !== null ? pathLength(outlineOf(boundary.points, boundary.smooth), true) * metresPerPixel : null;
+  const boundaryArea = boundary && metresPerPixel !== null ? polygonArea(outlineOf(boundary.points, boundary.smooth)) * metresPerPixel ** 2 : null;
   const k = 1 / view.zoom; // keeps labels and strokes the same size on screen at any zoom
   const labelSize = 13 * k;
 
@@ -686,8 +736,8 @@ export function PlanPage({ brief, onBack }: Props) {
                     </>
                   ) : (
                     <>
-                      <polygon
-                        points={toSvg(shape.points)}
+                      <path
+                        d={shapePath(shape.points, shape.smooth, true)}
                         fill={FILL[shape.kind]}
                         fillOpacity={shape.kind === "boundary" ? 0 : 0.55}
                         stroke={selectStroke}
@@ -695,7 +745,7 @@ export function PlanPage({ brief, onBack }: Props) {
                         vectorEffect="non-scaling-stroke"
                         pointerEvents="all"
                       />
-                      {shape.kind === "boundary" && metresPerPixel !== null &&
+                      {shape.kind === "boundary" && !shape.smooth && metresPerPixel !== null &&
                         shape.points.map((p, i) => {
                           const q = shape.points[(i + 1) % shape.points.length];
                           return (
@@ -707,7 +757,7 @@ export function PlanPage({ brief, onBack }: Props) {
                       <text x={c[0]} y={c[1]} fontSize={labelSize} textAnchor="middle" className="plan-label">
                         {shape.label}
                         {shape.kind !== "boundary" && metresPerPixel !== null &&
-                          ` · ${(polygonArea(shape.points) * metresPerPixel ** 2).toFixed(1)} m²`}
+                          ` · ${(polygonArea(outlineOf(shape.points, shape.smooth)) * metresPerPixel ** 2).toFixed(1)} m²`}
                       </text>
                     </>
                   )}
@@ -717,7 +767,7 @@ export function PlanPage({ brief, onBack }: Props) {
 
             {drawPoints.length > 0 && (
               <g>
-                <polyline points={toSvg(drawPoints)} fill="none" stroke="#2f6b3a" strokeWidth={2} strokeDasharray={`${6 * k} ${4 * k}`} vectorEffect="non-scaling-stroke" />
+                <path d={shapePath(drawPoints, drawCurved, false)} fill="none" stroke="#2f6b3a" strokeWidth={2} strokeDasharray={`${6 * k} ${4 * k}`} vectorEffect="non-scaling-stroke" />
                 {drawPoints.map((p, i) => (
                   <circle key={i} cx={p[0]} cy={p[1]} r={4 * k} fill="#2f6b3a" />
                 ))}
@@ -871,6 +921,10 @@ export function PlanPage({ brief, onBack }: Props) {
               <input type="text" maxLength={80} value={drawName} onChange={(e) => setDrawName(e.target.value)} placeholder={KIND_LABELS[tool as AreaKind]} />
             </label>
             <p className="small">Corners: {drawPoints.length}</p>
+            <label className="plan-check">
+              <input type="checkbox" checked={drawCurved} onChange={(e) => setDrawCurved(e.target.checked)} />
+              Curved edges
+            </label>
             <div className="plan-row">
               <button type="button" onClick={finishShape} disabled={drawPoints.length < 3}>
                 <CheckIcon /> Finish
@@ -916,9 +970,19 @@ export function PlanPage({ brief, onBack }: Props) {
                 {selected.kind === "boundary"
                   ? `Perimeter ${perimeter !== null ? fmtM(perimeter) : "–"} · area ${boundaryArea !== null ? `${boundaryArea.toFixed(0)} m²` : "–"}`
                   : metresPerPixel !== null
-                    ? `Area ${(polygonArea(selected.points) * metresPerPixel ** 2).toFixed(1)} m²`
+                    ? `Area ${(polygonArea(outlineOf(selected.points, selected.smooth)) * metresPerPixel ** 2).toFixed(1)} m²`
                     : "No scale yet"}
               </p>
+            )}
+            {selected.kind !== "tree" && (
+              <label className="plan-check">
+                <input
+                  type="checkbox"
+                  checked={selected.smooth}
+                  onChange={(e) => updateSelected({ smooth: e.target.checked })}
+                />
+                Curved edges
+              </label>
             )}
             <button type="button" className="secondary" onClick={() => removeShape(selected.id)}>
               <TrashIcon /> Delete

@@ -24,6 +24,7 @@ interface ShapeRow {
   label: string;
   points: [number, number][];
   radius_m: number | null;
+  smooth: boolean;
 }
 
 interface SiteScaleRow {
@@ -52,7 +53,7 @@ async function loadPlan(briefId: string) {
     [briefId],
   );
   const { rows: shapes } = await pool.query<ShapeRow>(
-    "SELECT id, kind, label, points, radius_m FROM plan_shapes WHERE brief_id = $1 ORDER BY position",
+    "SELECT id, kind, label, points, radius_m, smooth FROM plan_shapes WHERE brief_id = $1 ORDER BY position",
     [briefId],
   );
   return {
@@ -61,7 +62,7 @@ async function loadPlan(briefId: string) {
     canvasWidth: siteRows[0]?.plan_canvas_width ?? null,
     canvasHeight: siteRows[0]?.plan_canvas_height ?? null,
     northDeg: siteRows[0]?.plan_north_deg ?? null,
-    shapes: shapes.map((s) => ({ id: s.id, kind: s.kind, label: s.label, points: s.points, radiusM: s.radius_m })),
+    shapes: shapes.map((s) => ({ id: s.id, kind: s.kind, label: s.label, points: s.points, radiusM: s.radius_m, smooth: s.smooth })),
   };
 }
 
@@ -167,7 +168,7 @@ planRouter.put(
         clean.push([x, y]);
       }
       if (kind === "boundary") boundaries += 1;
-      return { kind: String(kind), label, points: clean, radius: isTree ? radius : null };
+      return { kind: String(kind), label, points: clean, radius: isTree ? radius : null, smooth: !isTree && shape.smooth === true };
     });
     if (boundaries > 1) problems.push("A plan has one boundary.");
     if (problems.length > 0) {
@@ -181,8 +182,8 @@ planRouter.put(
       await client.query("DELETE FROM plan_shapes WHERE brief_id = $1", [res.locals.briefId]);
       for (const [position, shape] of shapes.entries()) {
         await client.query(
-          "INSERT INTO plan_shapes (brief_id, kind, label, points, position, radius_m) VALUES ($1, $2, $3, $4, $5, $6)",
-          [res.locals.briefId, shape.kind, shape.label, JSON.stringify(shape.points), position, shape.radius],
+          "INSERT INTO plan_shapes (brief_id, kind, label, points, position, radius_m, smooth) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+          [res.locals.briefId, shape.kind, shape.label, JSON.stringify(shape.points), position, shape.radius, shape.smooth],
         );
       }
       await client.query("COMMIT");

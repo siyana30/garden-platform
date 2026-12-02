@@ -268,6 +268,8 @@ export interface PlanShape {
   points: [number, number][];
   // Trees only: the crown radius in metres. The point is the centre of the crown.
   radiusM: number | null;
+  // Curved edges: the points are passed through by a smooth curve instead of straight lines.
+  smooth: boolean;
 }
 
 export interface Plan {
@@ -299,7 +301,7 @@ export function savePlanScale(
 
 export function savePlanShapes(
   briefId: string,
-  shapes: { kind: PlanShapeKind; label: string; points: [number, number][]; radiusM: number | null }[],
+  shapes: { kind: PlanShapeKind; label: string; points: [number, number][]; radiusM: number | null; smooth: boolean }[],
 ): Promise<Plan> {
   return request(`/api/briefs/${briefId}/plan/shapes`, { method: "PUT", body: JSON.stringify({ shapes }) });
 }
