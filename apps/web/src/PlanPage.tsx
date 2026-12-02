@@ -74,6 +74,8 @@ const DEFAULT_CANVAS = { w: 1600, h: 1000 };
 const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 20;
 const DRAG_THRESHOLD = 4;
+// Shapes that can be dragged to a new place in select mode.
+const MOVABLE: PlanShapeKind[] = ["tree", "bed"];
 
 function messageOf(err: unknown): string {
   return err instanceof Error && err.message ? err.message : "Something went wrong. Please try again.";
@@ -147,6 +149,7 @@ export function PlanPage({ brief, onBack }: Props) {
   const [treeDiameter, setTreeDiameter] = useState("6");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [listOpen, setListOpen] = useState(true);
 
   const [view, setView] = useState<View>({ zoom: 1, tx: 0, ty: 0 });
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -256,6 +259,40 @@ export function PlanPage({ brief, onBack }: Props) {
       window.removeEventListener("pointerup", onUp);
       suppressClick.current = dragRef.current?.moved ?? false;
       dragRef.current = null;
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  // Trees and planting beds can be dragged to a new place. Other shapes stay where they are.
+  function startMove(event: ReactPointerEvent<SVGGElement>, shape: PlanShape) {
+    if (event.button !== 0 || tool !== "select" || !MOVABLE.includes(shape.kind)) return;
+    event.stopPropagation(); // the map must not pan when a shape is dragged
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const zoom = view.zoom;
+    const origin = shape.points.map((p) => [p[0], p[1]] as Point);
+    let moved = false;
+    const onMove = (e: PointerEvent) => {
+      const screenDx = e.clientX - startX;
+      const screenDy = e.clientY - startY;
+      if (!moved && Math.hypot(screenDx, screenDy) > DRAG_THRESHOLD) moved = true;
+      if (!moved) return;
+      const dx = screenDx / zoom;
+      const dy = screenDy / zoom;
+      setShapes((current) =>
+        current.map((s) =>
+          s.id === shape.id ? { ...s, points: origin.map(([x, y]) => [round1(x + dx), round1(y + dy)] as Point) } : s,
+        ),
+      );
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      if (moved) {
+        setShapesDirty(true);
+        suppressClick.current = true; // the click that follows the drag should not select or deselect
+      }
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -375,10 +412,13 @@ export function PlanPage({ brief, onBack }: Props) {
     if (selectedId === id) setSelectedId(null);
   }
 
-  function updateSelected(changes: Partial<PlanShape>) {
-    if (!selected) return;
-    setShapes((current) => current.map((s) => (s.id === selected.id ? { ...s, ...changes } : s)));
+  function updateShape(id: string, changes: Partial<PlanShape>) {
+    setShapes((current) => current.map((s) => (s.id === id ? { ...s, ...changes } : s)));
     setShapesDirty(true);
+  }
+
+  function updateSelected(changes: Partial<PlanShape>) {
+    if (selected) updateShape(selected.id, changes);
   }
 
   function setCrownDiameter(value: string) {
@@ -517,12 +557,17 @@ export function PlanPage({ brief, onBack }: Props) {
               return (
                 <g
                   key={shape.id}
+                  onPointerDown={(e) => startMove(e, shape)}
                   onClick={(e) => {
                     if (tool !== "select") return; // while drawing, the click adds a corner on the map
                     e.stopPropagation();
+                    if (suppressClick.current) {
+                      suppressClick.current = false; // the press was a move, not a click
+                      return;
+                    }
                     setSelectedId(shape.id);
                   }}
-                  style={{ cursor: tool === "select" ? "pointer" : undefined }}
+                  style={{ cursor: tool === "select" ? (MOVABLE.includes(shape.kind) ? "move" : "pointer") : undefined }}
                 >
                   {shape.kind === "tree" ? (
                     <>
@@ -611,6 +656,40 @@ export function PlanPage({ brief, onBack }: Props) {
           </button>
         </div>
       </div>
+
+      <aside className={`plan-list card ${listOpen ? "open" : "closed"}`} aria-label="Traced items">
+        <button
+          type="button"
+          className="plan-list-toggle"
+          aria-expanded={listOpen}
+          onClick={() => setListOpen(!listOpen)}
+        >
+          <span>Traced items ({shapes.length})</span>
+          <span aria-hidden="true">{listOpen ? "▾" : "▸"}</span>
+        </button>
+        {listOpen && (
+          <ul className="plan-list-rows">
+            {shapes.map((shape) => (
+              <li key={shape.id} className={shape.id === selectedId ? "selected" : undefined}>
+                <input
+                  type="text"
+                  maxLength={80}
+                  aria-label={`Name of ${KIND_LABELS[shape.kind].toLowerCase()}`}
+                  placeholder={KIND_LABELS[shape.kind]}
+                  value={shape.label}
+                  onFocus={() => setSelectedId(shape.id)}
+                  onChange={(e) => updateShape(shape.id, { label: e.target.value })}
+                />
+                <span className="muted small plan-list-kind">{KIND_LABELS[shape.kind]}</span>
+                <button type="button" className="plan-icon" aria-label={`Delete ${shape.label || KIND_LABELS[shape.kind]}`} onClick={() => removeShape(shape.id)}>
+                  <TrashIcon />
+                </button>
+              </li>
+            ))}
+            {shapes.length === 0 && <li className="muted small">Nothing traced yet.</li>}
+          </ul>
+        )}
+      </aside>
 
       <div className="plan-zoom card" aria-label="Zoom">
         <button type="button" className="plan-icon" onClick={() => zoomBy(1 / 1.25)} aria-label="Zoom out">
@@ -778,17 +857,6 @@ export function PlanPage({ brief, onBack }: Props) {
                   : "No fence yet."}
             </p>
 
-            <h3>Shapes</h3>
-            <ul className="plan-shape-list">
-              {shapes.map((shape) => (
-                <li key={shape.id}>
-                  <button type="button" className="plan-list-item" onClick={() => setSelectedId(shape.id)}>
-                    {shape.label || KIND_LABELS[shape.kind]}
-                  </button>
-                </li>
-              ))}
-              {shapes.length === 0 && <li className="muted small">None yet.</li>}
-            </ul>
           </>
         )}
       </aside>
