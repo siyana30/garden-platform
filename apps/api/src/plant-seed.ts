@@ -5,6 +5,8 @@ export type PlantKind = "tree" | "shrub" | "perennial" | "grass" | "groundcover"
 export interface SeedPlant {
   scientificName: string;
   kind: PlantKind;
+  // Older or alternative names, tried if the main name is not found.
+  synonyms?: string[];
 }
 
 export const PLANT_SEED: SeedPlant[] = [
@@ -38,15 +40,15 @@ export const PLANT_SEED: SeedPlant[] = [
   { scientificName: "Geranium macrorrhizum", kind: "perennial" },
   { scientificName: "Achillea millefolium", kind: "perennial" },
   { scientificName: "Perovskia atriplicifolia", kind: "perennial" },
-  { scientificName: "Sedum spectabile", kind: "perennial" },
+  { scientificName: "Sedum spectabile", kind: "perennial", synonyms: ["Hylotelephium spectabile"] },
   { scientificName: "Hemerocallis fulva", kind: "perennial" },
   { scientificName: "Iris sibirica", kind: "perennial" },
-  { scientificName: "Aster novae-angliae", kind: "perennial" },
+  { scientificName: "Aster novae-angliae", kind: "perennial", synonyms: ["Symphyotrichum novae-angliae"] },
   { scientificName: "Eryngium planum", kind: "perennial" },
   { scientificName: "Stachys byzantina", kind: "perennial" },
   { scientificName: "Veronica spicata", kind: "perennial" },
   // Grasses
-  { scientificName: "Stipa tenuissima", kind: "grass" },
+  { scientificName: "Stipa tenuissima", kind: "grass", synonyms: ["Nassella tenuissima"] },
   { scientificName: "Festuca glauca", kind: "grass" },
   { scientificName: "Molinia caerulea", kind: "grass" },
   { scientificName: "Panicum virgatum", kind: "grass" },

@@ -9,7 +9,8 @@ import { PLANT_SEED, type PlantKind, type SeedPlant } from "./plant-seed.js";
 
 const TREFLE = "https://trefle.io/api/v1";
 const PERENUAL = "https://perenual.com/api/v2";
-const DELAY_MS = 1100; // polite pacing: Trefle allows about 60 requests a minute
+const TREFLE_DELAY_MS = 1100; // Trefle allows about 60 requests a minute
+const PERENUAL_DELAY_MS = 3000; // Perenual's free plan allows far fewer requests
 
 const args = new Set(process.argv.slice(2));
 const dryRun = args.has("--dry-run");
@@ -35,11 +36,20 @@ interface PlantRecord {
   sourceId: string;
 }
 
-// Fetches a URL and returns its JSON. Errors name the endpoint, never the key.
+// Fetches a URL and returns its JSON. Waits and retries when rate limited (429).
+// Errors name the endpoint, never the key.
 async function getJson(url: string, headers: globalThis.Record<string, string> = {}): Promise<any> {
-  const res = await fetch(url, { headers });
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText} from ${new URL(url).pathname}`);
-  return res.json();
+  for (let attempt = 1; ; attempt++) {
+    const res = await fetch(url, { headers });
+    if (res.status === 429 && attempt <= 4) {
+      const wait = Number(res.headers.get("retry-after")) * 1000 || 10000 * attempt;
+      console.log(`  rate limited by ${new URL(url).host}, waiting ${Math.round(wait / 1000)} s`);
+      await sleep(wait);
+      continue;
+    }
+    if (!res.ok) throw new Error(`${res.status} ${res.statusText} from ${new URL(url).pathname}`);
+    return res.json();
+  }
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -54,7 +64,8 @@ async function fromTrefle(name: string) {
   if (!match) return null;
   const detail = await getJson(`${TREFLE}/species/${match.id}`, { Authorization: `Bearer ${trefleKey}` });
   const species = detail.data ?? match;
-  const heightCm = species.growth?.max_height_cm;
+  // Trefle gives the height in centimetres. The typical (average) height is preferred over the maximum.
+  const heightCm = species.specifications?.average_height?.cm ?? species.specifications?.maximum_height?.cm;
   return {
     id: species.id as number,
     commonName: (species.common_name as string | null) ?? "",
@@ -91,12 +102,26 @@ function moistureFrom(watering: string): "dry" | "medium" | "wet" | null {
   return null;
 }
 
-// Returns the record, or the reason it was skipped.
+// Returns the record, or the reason it was skipped. Tries the current name, then older synonyms.
 async function build(seed: SeedPlant): Promise<PlantRecord | { skip: string }> {
-  const trefle = await fromTrefle(seed.scientificName);
-  await sleep(DELAY_MS);
-  const perenual = await fromPerenual(seed.scientificName);
-  await sleep(DELAY_MS);
+  const names = [seed.scientificName, ...(seed.synonyms ?? [])];
+  let trefle: Awaited<ReturnType<typeof fromTrefle>> = null;
+  let perenual: any = null;
+  let used = seed.scientificName;
+  for (const name of names) {
+    if (!trefle) {
+      trefle = await fromTrefle(name);
+      await sleep(TREFLE_DELAY_MS);
+    }
+    if (!perenual) {
+      perenual = await fromPerenual(name);
+      await sleep(PERENUAL_DELAY_MS);
+    }
+    if (trefle || perenual) {
+      used = name;
+      break;
+    }
+  }
 
   if (!trefle && !perenual) return { skip: "not found in Trefle or Perenual" };
   const minZone = Number.parseInt(perenual?.hardiness?.min ?? "", 10);
@@ -107,7 +132,7 @@ async function build(seed: SeedPlant): Promise<PlantRecord | { skip: string }> {
   if (!moisture) return { skip: "no watering level in Perenual" };
 
   return {
-    scientificName: seed.scientificName,
+    scientificName: used,
     commonName: trefle?.commonName || perenual?.common_name || "",
     family: trefle?.family ?? perenual?.family ?? null,
     kind: seed.kind,
