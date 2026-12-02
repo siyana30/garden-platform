@@ -437,6 +437,8 @@ export function PlanPage({ brief, onBack }: Props) {
       if (event.key === "Enter" && drawPoints.length >= 3) {
         event.preventDefault();
         finishShape();
+      } else if ((event.key === "v" || event.key === "V") && !event.metaKey && !event.ctrlKey) {
+        chooseTool("select");
       } else if (event.key === "Escape") {
         if (drawPoints.length > 0) cancelDrawing();
         else if (scalePoints.length > 0) cancelScale();
@@ -546,7 +548,6 @@ export function PlanPage({ brief, onBack }: Props) {
       >
         <svg className="plan-svg" width="100%" height="100%" role="img" aria-label="Site plan">
           <g transform={`translate(${view.tx} ${view.ty}) scale(${view.zoom})`}>
-            <rect x={0} y={0} width={W} height={H} fill="#ffffff" stroke="#9aa29a" strokeWidth={1} vectorEffect="non-scaling-stroke" />
             {baseImage && baseUrl && <image href={baseUrl} x={0} y={0} width={W} height={H} />}
 
             {shapes.map((shape) => {
@@ -862,7 +863,7 @@ export function PlanPage({ brief, onBack }: Props) {
       </aside>
 
       <nav className="plan-toolbar" aria-label="Plan tools">
-        <ToolButton active={tool === "select"} label="Select and move" onClick={() => chooseTool("select")}>
+        <ToolButton active={tool === "select"} label="Select and move (V)" onClick={() => chooseTool("select")}>
           <HandIcon />
         </ToolButton>
         <ToolButton active={tool === "scale"} label="Set scale" onClick={() => chooseTool("scale")}>
