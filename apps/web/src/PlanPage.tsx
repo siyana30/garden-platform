@@ -215,6 +215,8 @@ export function PlanPage({ brief, onBack }: Props) {
   const [scaleDistance, setScaleDistance] = useState("");
   const [treeDiameter, setTreeDiameter] = useState("6");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // The shape whose corners can be dragged (entered by double-clicking it).
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [listOpen, setListOpen] = useState(true);
   const [northDeg, setNorthDeg] = useState(0);
@@ -379,6 +381,33 @@ export function PlanPage({ brief, onBack }: Props) {
     window.addEventListener("pointerup", onUp);
   }
 
+  // Drags one corner of a shape being edited.
+  function startCornerDrag(event: ReactPointerEvent<SVGCircleElement>, shapeId: string, index: number) {
+    if (event.button !== 0) return;
+    event.stopPropagation(); // the map must not pan when a corner is dragged
+    let moved = false;
+    const onMove = (e: PointerEvent) => {
+      const point = toPlan(e.clientX, e.clientY);
+      if (!point) return;
+      if (!moved) {
+        moved = true;
+        recordEdit();
+      }
+      setShapes((current) =>
+        current.map((s) =>
+          s.id === shapeId ? { ...s, points: s.points.map((p, i) => (i === index ? [round1(point[0]), round1(point[1])] as Point : p)) } : s,
+        ),
+      );
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      if (moved) setShapesDirty(true);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
   // Screen position to plan position.
   function toPlan(clientX: number, clientY: number): Point | null {
     const el = containerRef.current;
@@ -423,6 +452,7 @@ export function PlanPage({ brief, onBack }: Props) {
     if (!point) return;
     if (tool === "select") {
       setSelectedId(null);
+      setEditingId(null);
     } else if (tool === "scale") {
       if (scalePoints.length < 2) setScalePoints([...scalePoints, point]);
     } else if (tool === "tree" || tool === "circle") {
@@ -501,6 +531,7 @@ export function PlanPage({ brief, onBack }: Props) {
     setMessage(null);
     setConfirmDelete(false);
     setSelectedId(null);
+    setEditingId(null);
     setDrawPoints([]);
     setScalePoints([]);
     setTool(next);
@@ -571,7 +602,8 @@ export function PlanPage({ brief, onBack }: Props) {
       } else if ((event.key === "v" || event.key === "V") && !event.metaKey && !event.ctrlKey) {
         chooseTool("select");
       } else if (event.key === "Escape") {
-        if (drawPoints.length > 0) cancelDrawing();
+        if (editingId) setEditingId(null);
+        else if (drawPoints.length > 0) cancelDrawing();
         else if (scalePoints.length > 0) cancelScale();
         else chooseTool("select");
       } else if (event.key === "Backspace" && drawPoints.length > 0) {
@@ -726,6 +758,12 @@ export function PlanPage({ brief, onBack }: Props) {
                 <g
                   key={shape.id}
                   onPointerDown={(e) => startMove(e, shape)}
+                  onDoubleClick={(e) => {
+                    if (tool !== "select" || isRound(shape)) return;
+                    e.stopPropagation();
+                    setEditingId(shape.id);
+                    setSelectedId(shape.id);
+                  }}
                   onClick={(e) => {
                     if (tool !== "select") return; // while drawing, the click adds a corner on the map
                     e.stopPropagation();
@@ -794,6 +832,29 @@ export function PlanPage({ brief, onBack }: Props) {
                 ))}
               </g>
             )}
+
+            {(() => {
+              const editing = shapes.find((s) => s.id === editingId);
+              if (!editing || isRound(editing)) return null;
+              return (
+                <g>
+                  {editing.points.map((p, i) => (
+                    <circle
+                      key={i}
+                      cx={p[0]}
+                      cy={p[1]}
+                      r={6 * k}
+                      fill="#ffffff"
+                      stroke="#2f6b3a"
+                      strokeWidth={2}
+                      vectorEffect="non-scaling-stroke"
+                      style={{ cursor: "move" }}
+                      onPointerDown={(e) => startCornerDrag(e, editing.id, i)}
+                    />
+                  ))}
+                </g>
+              );
+            })()}
 
             {scalePoints.length > 0 && (
               <g>
