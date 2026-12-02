@@ -259,4 +259,28 @@ button.plan-step:hover { border-color: #2f6b3a; }
 .plan-compass-pop input[type="number"] { width: 7rem; }
 .plan-dial { cursor: pointer; touch-action: none; }
 
-.plan-check { display: flex; align-items: center; gap: 0.4rem; font-size: 0.9rem; cursor: pointer; }
+.plan-edge-toggle { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.plan-segment { display: inline-flex; border: 1px solid #c4cdbf; border-radius: 8px; overflow: hidden; }
+.plan-segment button {
+  background: #f5f7f2;
+  color: #1d2a1f;
+  border: none;
+  border-radius: 0;
+  padding: 0.3rem 0.7rem;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.plan-segment button.on { background: #2f6b3a; color: #ffffff; }
+
+/* Smaller action buttons in the drawing panel: icon and text aligned on one line */
+.plan-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 30px;
+  padding: 0 0.6rem;
+  font-size: 0.85rem;
+  line-height: 1;
+}
+.plan-action svg { width: 14px; height: 14px; flex: none; }

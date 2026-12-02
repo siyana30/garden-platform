@@ -921,18 +921,15 @@ export function PlanPage({ brief, onBack }: Props) {
               <input type="text" maxLength={80} value={drawName} onChange={(e) => setDrawName(e.target.value)} placeholder={KIND_LABELS[tool as AreaKind]} />
             </label>
             <p className="small">Corners: {drawPoints.length}</p>
-            <label className="plan-check">
-              <input type="checkbox" checked={drawCurved} onChange={(e) => setDrawCurved(e.target.checked)} />
-              Curved edges
-            </label>
+            <EdgeToggle curved={drawCurved} onChange={setDrawCurved} />
             <div className="plan-row">
-              <button type="button" onClick={finishShape} disabled={drawPoints.length < 3}>
+              <button type="button" className="plan-action" onClick={finishShape} disabled={drawPoints.length < 3}>
                 <CheckIcon /> Finish
               </button>
-              <button type="button" className="secondary" onClick={() => setDrawPoints(drawPoints.slice(0, -1))} disabled={drawPoints.length === 0}>
+              <button type="button" className="plan-action secondary" onClick={() => setDrawPoints(drawPoints.slice(0, -1))} disabled={drawPoints.length === 0}>
                 <UndoIcon /> Undo
               </button>
-              <button type="button" className="secondary" onClick={cancelDrawing} disabled={drawPoints.length === 0}>
+              <button type="button" className="plan-action secondary" onClick={cancelDrawing} disabled={drawPoints.length === 0}>
                 <CloseIcon /> Clear
               </button>
             </div>
@@ -975,14 +972,7 @@ export function PlanPage({ brief, onBack }: Props) {
               </p>
             )}
             {selected.kind !== "tree" && (
-              <label className="plan-check">
-                <input
-                  type="checkbox"
-                  checked={selected.smooth}
-                  onChange={(e) => updateSelected({ smooth: e.target.checked })}
-                />
-                Curved edges
-              </label>
+              <EdgeToggle curved={selected.smooth} onChange={(smooth) => updateSelected({ smooth })} />
             )}
             <button type="button" className="secondary" onClick={() => removeShape(selected.id)}>
               <TrashIcon /> Delete
@@ -1112,6 +1102,23 @@ function CompassDial({ degrees, onChange }: { degrees: number; onChange: (degree
         <path d="M0 34 L8 0 L-8 0 Z" fill="#9aa29a" />
       </g>
     </svg>
+  );
+}
+
+// Straight or curved edges for an area shape.
+function EdgeToggle({ curved, onChange }: { curved: boolean; onChange: (curved: boolean) => void }) {
+  return (
+    <div className="plan-edge-toggle">
+      <span className="small muted">Edges</span>
+      <div className="plan-segment" role="group" aria-label="Edge style">
+        <button type="button" className={!curved ? "on" : ""} aria-pressed={!curved} onClick={() => onChange(false)}>
+          Straight
+        </button>
+        <button type="button" className={curved ? "on" : ""} aria-pressed={curved} onClick={() => onChange(true)}>
+          Curved
+        </button>
+      </div>
+    </div>
   );
 }
 
