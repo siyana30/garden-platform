@@ -304,3 +304,16 @@ button.plan-step:hover { border-color: #2f6b3a; }
   line-height: 1;
 }
 .plan-action svg { width: 14px; height: 14px; flex: none; }
+
+.plan-colours { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.plan-swatches { display: inline-flex; gap: 0.4rem; }
+.plan-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 1px #c4cdbf;
+  padding: 0;
+  cursor: pointer;
+}
+.plan-swatch.on { box-shadow: 0 0 0 2px #2f6b3a; }

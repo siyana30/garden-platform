@@ -8,6 +8,7 @@ import {
   siteFileUrl,
   type Brief,
   type Plan,
+  type PlanColour,
   type PlanShape,
   type PlanShapeKind,
   type Site,
@@ -72,6 +73,22 @@ const FILL: Record<PlanShapeKind, string> = {
   other: "#d7dbe3",
 };
 
+// Colours for "other" shapes: soft fills on the canvas, with the names used in the list and the database.
+const COLOURS: { key: PlanColour; label: string; fill: string }[] = [
+  { key: "green", label: "Green", fill: "#a9cf9e" },
+  { key: "blue", label: "Blue", fill: "#a9c8e4" },
+  { key: "red", label: "Red", fill: "#e3a59c" },
+  { key: "yellow", label: "Yellow", fill: "#f0e0a0" },
+  { key: "purple", label: "Purple", fill: "#c7b3dc" },
+];
+const COLOUR_FILL = Object.fromEntries(COLOURS.map((c) => [c.key, c.fill])) as Record<PlanColour, string>;
+
+// The fill of a shape on the canvas: its chosen colour, or the default for its kind.
+const shapeFill = (shape: PlanShape): string => {
+  if (shape.colour) return COLOUR_FILL[shape.colour];
+  return isRound(shape) ? FILL.tree : FILL[shape.kind];
+};
+
 const DEFAULT_CANVAS = { w: 1600, h: 1000 };
 const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 20;
@@ -86,8 +103,8 @@ const AUTOSAVE_DELAY_MS = 2000;
 const COALESCE_MS = 1500;
 // The list row colour: the same colour as the shape on the canvas (lightly tinted), white for a boundary.
 const rowFill = (shape: PlanShape) => {
-  const colour = isRound(shape) ? FILL.tree : FILL[shape.kind];
-  return colour === "none" ? "#ffffff" : `${colour}8c`;
+  const fill = shapeFill(shape);
+  return fill === "none" ? "#ffffff" : `${fill}8c`;
 };
 // Clicking within this many screen pixels of the first corner closes the shape.
 const CLOSE_SNAP_PX = 12;
@@ -216,6 +233,7 @@ export function PlanPage({ brief, onBack }: Props) {
   const [drawPoints, setDrawPoints] = useState<Point[]>([]);
   const [drawName, setDrawName] = useState("");
   const [drawCurved, setDrawCurved] = useState(false);
+  const [drawColour, setDrawColour] = useState<PlanColour | null>(null);
   const [scalePoints, setScalePoints] = useState<Point[]>([]);
   const [scaleDistance, setScaleDistance] = useState("");
   const [treeDiameter, setTreeDiameter] = useState("6");
@@ -461,6 +479,7 @@ export function PlanPage({ brief, onBack }: Props) {
       radiusM: diameter / 2,
       smooth: false,
       circle,
+      colour: circle ? drawColour : null,
     };
     recordEdit();
     setShapes((current) => [...current, shape]);
@@ -534,6 +553,7 @@ export function PlanPage({ brief, onBack }: Props) {
       radiusM: null,
       smooth: drawCurved,
       circle: false,
+      colour: kind === "other" ? drawColour : null,
     };
     // A plan has one fence (boundary), so drawing a new one replaces the old.
     recordEdit();
@@ -708,7 +728,7 @@ export function PlanPage({ brief, onBack }: Props) {
       if (shapesDirty) {
         await savePlanShapes(
           brief.id,
-          shapes.map(({ kind, label, points, radiusM, smooth, circle }) => ({ kind, label, points, radiusM, smooth, circle })),
+          shapes.map(({ kind, label, points, radiusM, smooth, circle, colour }) => ({ kind, label, points, radiusM, smooth, circle, colour })),
         );
       }
       // Only what was sent is marked saved. A change made during the save stays unsaved.
@@ -806,7 +826,7 @@ export function PlanPage({ brief, onBack }: Props) {
                         cx={shape.points[0][0]}
                         cy={shape.points[0][1]}
                         r={metresPerPixel !== null && shape.radiusM ? shape.radiusM / metresPerPixel : 4 * k}
-                        fill={FILL.tree}
+                        fill={shapeFill(shape)}
                         fillOpacity={0.5}
                         stroke={selectStroke}
                         strokeWidth={strokeW}
@@ -822,7 +842,7 @@ export function PlanPage({ brief, onBack }: Props) {
                     <>
                       <path
                         d={shapePath(shape.points, shape.smooth, true)}
-                        fill={FILL[shape.kind]}
+                        fill={shapeFill(shape)}
                         fillOpacity={shape.kind === "boundary" ? 0 : 0.55}
                         stroke={selectStroke}
                         strokeWidth={strokeW}
@@ -1057,6 +1077,7 @@ export function PlanPage({ brief, onBack }: Props) {
                 onChange={(e) => setTreeDiameter(e.target.value)}
               />
             </label>
+            {tool === "circle" && <ColourPicker value={drawColour} onChange={setDrawColour} />}
             {metresPerPixel === null && <p className="muted small">Set the scale first.</p>}
           </>
         )}
@@ -1070,6 +1091,7 @@ export function PlanPage({ brief, onBack }: Props) {
             </label>
             <p className="small">Corners: {drawPoints.length}</p>
             <EdgeToggle curved={drawCurved} onChange={setDrawCurved} />
+            {tool === "other" && <ColourPicker value={drawColour} onChange={setDrawColour} />}
             <div className="plan-row">
               <button type="button" className="plan-action" onClick={finishShape} disabled={drawPoints.length < 3}>
                 <CheckIcon /> Finish
@@ -1118,6 +1140,9 @@ export function PlanPage({ brief, onBack }: Props) {
                     ? `Area ${(polygonArea(outlineOf(selected.points, selected.smooth)) * metresPerPixel ** 2).toFixed(1)} m²`
                     : "No scale yet"}
               </p>
+            )}
+            {selected.kind === "other" && (
+              <ColourPicker value={selected.colour} onChange={(colour) => updateSelected({ colour })} />
             )}
             {!isRound(selected) && (
               <EdgeToggle curved={selected.smooth} onChange={(smooth) => updateSelected({ smooth })} />
@@ -1253,6 +1278,29 @@ function CompassDial({ degrees, onChange }: { degrees: number; onChange: (degree
         <path d="M0 34 L8 0 L-8 0 Z" fill="#9aa29a" />
       </g>
     </svg>
+  );
+}
+
+// Five soft colours for an "other" shape. Clicking the chosen colour again clears it.
+function ColourPicker({ value, onChange }: { value: PlanColour | null; onChange: (colour: PlanColour | null) => void }) {
+  return (
+    <div className="plan-colours" role="group" aria-label="Colour">
+      <span className="small muted">Colour</span>
+      <div className="plan-swatches">
+        {COLOURS.map((c) => (
+          <button
+            key={c.key}
+            type="button"
+            className={`plan-swatch${value === c.key ? " on" : ""}`}
+            style={{ background: c.fill }}
+            aria-label={c.label}
+            aria-pressed={value === c.key}
+            title={c.label}
+            onClick={() => onChange(value === c.key ? null : c.key)}
+          />
+        ))}
+      </div>
+    </div>
   );
 }
 

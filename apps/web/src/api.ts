@@ -272,7 +272,11 @@ export interface PlanShape {
   smooth: boolean;
   // Circles are "other" shapes drawn as a perfect circle. The point is the centre, the radius is in metres.
   circle: boolean;
+  // Colour for "other" shapes only. Null means the default colour.
+  colour: PlanColour | null;
 }
+
+export type PlanColour = "green" | "blue" | "red" | "yellow" | "purple";
 
 export interface Plan {
   baseFileId: string | null;
@@ -303,7 +307,7 @@ export function savePlanScale(
 
 export function savePlanShapes(
   briefId: string,
-  shapes: { kind: PlanShapeKind; label: string; points: [number, number][]; radiusM: number | null; smooth: boolean; circle: boolean }[],
+  shapes: { kind: PlanShapeKind; label: string; points: [number, number][]; radiusM: number | null; smooth: boolean; circle: boolean; colour: PlanColour | null }[],
 ): Promise<Plan> {
   return request(`/api/briefs/${briefId}/plan/shapes`, { method: "PUT", body: JSON.stringify({ shapes }) });
 }

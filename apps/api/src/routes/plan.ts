@@ -4,6 +4,7 @@ import { pool } from "../db.js";
 import { ownsBrief } from "./sites.js";
 
 const KINDS = ["boundary", "building", "patio", "garage", "tree", "bed", "other"] as const;
+const COLOURS = ["green", "blue", "red", "yellow", "purple"] as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_SHAPES = 200;
 const MAX_POINTS = 1000;
@@ -26,6 +27,7 @@ interface ShapeRow {
   radius_m: number | null;
   smooth: boolean;
   circle: boolean;
+  colour: string | null;
 }
 
 interface SiteScaleRow {
@@ -54,7 +56,7 @@ async function loadPlan(briefId: string) {
     [briefId],
   );
   const { rows: shapes } = await pool.query<ShapeRow>(
-    "SELECT id, kind, label, points, radius_m, smooth, circle FROM plan_shapes WHERE brief_id = $1 ORDER BY position",
+    "SELECT id, kind, label, points, radius_m, smooth, circle, colour FROM plan_shapes WHERE brief_id = $1 ORDER BY position",
     [briefId],
   );
   return {
@@ -63,7 +65,7 @@ async function loadPlan(briefId: string) {
     canvasWidth: siteRows[0]?.plan_canvas_width ?? null,
     canvasHeight: siteRows[0]?.plan_canvas_height ?? null,
     northDeg: siteRows[0]?.plan_north_deg ?? null,
-    shapes: shapes.map((s) => ({ id: s.id, kind: s.kind, label: s.label, points: s.points, radiusM: s.radius_m, smooth: s.smooth, circle: s.circle })),
+    shapes: shapes.map((s) => ({ id: s.id, kind: s.kind, label: s.label, points: s.points, radiusM: s.radius_m, smooth: s.smooth, circle: s.circle, colour: s.colour })),
   };
 }
 
@@ -171,6 +173,11 @@ planRouter.put(
         clean.push([x, y]);
       }
       if (kind === "boundary") boundaries += 1;
+      const colour = shape.colour === null || shape.colour === undefined ? null : String(shape.colour);
+      if (colour !== null && !COLOURS.includes(colour as (typeof COLOURS)[number])) {
+        problems.push(`Shape ${index + 1} has an unknown colour.`);
+      }
+      if (colour !== null && kind !== "other") problems.push(`Shape ${index + 1} cannot have a colour.`);
       return {
         kind: String(kind),
         label,
@@ -178,6 +185,7 @@ planRouter.put(
         radius: isRound ? radius : null,
         smooth: !isRound && shape.smooth === true,
         circle: !isTree && shape.circle === true,
+        colour: kind === "other" ? colour : null,
       };
     });
     if (boundaries > 1) problems.push("A plan has one boundary.");
@@ -192,8 +200,8 @@ planRouter.put(
       await client.query("DELETE FROM plan_shapes WHERE brief_id = $1", [res.locals.briefId]);
       for (const [position, shape] of shapes.entries()) {
         await client.query(
-          "INSERT INTO plan_shapes (brief_id, kind, label, points, position, radius_m, smooth, circle) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-          [res.locals.briefId, shape.kind, shape.label, JSON.stringify(shape.points), position, shape.radius, shape.smooth, shape.circle],
+          "INSERT INTO plan_shapes (brief_id, kind, label, points, position, radius_m, smooth, circle, colour) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+          [res.locals.briefId, shape.kind, shape.label, JSON.stringify(shape.points), position, shape.radius, shape.smooth, shape.circle, shape.colour],
         );
       }
       await client.query("COMMIT");
