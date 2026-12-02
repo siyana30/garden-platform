@@ -84,6 +84,11 @@ const isMovable = (shape: PlanShape) => MOVABLE.includes(shape.kind) || shape.ci
 // Changes are saved this long after the last one. Edits to the same thing within 1.5 s are one undo step.
 const AUTOSAVE_DELAY_MS = 2000;
 const COALESCE_MS = 1500;
+// The list row colour: the same colour as the shape on the canvas (lightly tinted), white for a boundary.
+const rowFill = (shape: PlanShape) => {
+  const colour = isRound(shape) ? FILL.tree : FILL[shape.kind];
+  return colour === "none" ? "#ffffff" : `${colour}8c`;
+};
 // Clicking within this many screen pixels of the first corner closes the shape.
 const CLOSE_SNAP_PX = 12;
 const HISTORY_LIMIT = 50;
@@ -217,6 +222,9 @@ export function PlanPage({ brief, onBack }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // The shape whose corners can be dragged (entered by double-clicking it).
   const [editingId, setEditingId] = useState<string | null>(null);
+  // Traced items list: the row being dragged and the row it would drop onto (list positions).
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropIndex, setDropIndex] = useState<number | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [listOpen, setListOpen] = useState(true);
   const [northDeg, setNorthDeg] = useState(0);
@@ -379,6 +387,23 @@ export function PlanPage({ brief, onBack }: Props) {
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+  }
+
+  // Moves a shape to a new position in the traced items list. The list shows the newest shape first,
+  // and the last shape is drawn on top, so the list and the canvas stay in step.
+  function reorderShape(id: string, listIndex: number) {
+    const from = shapes.findIndex((s) => s.id === id);
+    if (from < 0) return;
+    const to = shapes.length - 1 - listIndex;
+    if (to === from) return;
+    recordEdit();
+    setShapes((current) => {
+      const next = current.slice();
+      const [item] = next.splice(from, 1);
+      next.splice(to, 0, item);
+      return next;
+    });
+    setShapesDirty(true);
   }
 
   // Drags one corner of a shape being edited.
@@ -912,9 +937,50 @@ export function PlanPage({ brief, onBack }: Props) {
           <span aria-hidden="true">{listOpen ? "▾" : "▸"}</span>
         </button>
         {listOpen && (
-          <ul className="plan-list-rows">
-            {shapes.map((shape) => (
-              <li key={shape.id} className={shape.id === selectedId ? "selected" : undefined}>
+          <ul className="plan-list-rows" onDragOver={(e) => e.preventDefault()}>
+            {[...shapes].reverse().map((shape, listIndex) => (
+              <li
+                key={shape.id}
+                draggable
+                style={{ background: rowFill(shape) }}
+                className={[
+                  "plan-row-item",
+                  shape.id === selectedId ? "selected" : "",
+                  shape.id === dragId ? "dragging" : "",
+                  dropIndex === listIndex && dragId !== shape.id ? "drop-target" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+                onDragStart={(e) => {
+                  setDragId(shape.id);
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", shape.id); // Firefox needs data to start a drag
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (dropIndex !== listIndex) setDropIndex(listIndex);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (dragId) reorderShape(dragId, listIndex);
+                  setDragId(null);
+                  setDropIndex(null);
+                }}
+                onDragEnd={() => {
+                  setDragId(null);
+                  setDropIndex(null);
+                }}
+              >
+                <span className="plan-row-grip" aria-hidden="true">
+                  <svg width="10" height="16" viewBox="0 0 10 16">
+                    {[3, 8, 13].map((y) => (
+                      <g key={y}>
+                        <circle cx="2.5" cy={y} r="1.4" fill="currentColor" />
+                        <circle cx="7.5" cy={y} r="1.4" fill="currentColor" />
+                      </g>
+                    ))}
+                  </svg>
+                </span>
                 <input
                   type="text"
                   maxLength={80}
@@ -924,7 +990,7 @@ export function PlanPage({ brief, onBack }: Props) {
                   onFocus={() => setSelectedId(shape.id)}
                   onChange={(e) => updateShape(shape.id, { label: e.target.value })}
                 />
-                <span className="muted small plan-list-kind">{shape.circle ? "Circle" : KIND_LABELS[shape.kind]}</span>
+                <span className="plan-list-kind">{shape.circle ? "Circle" : KIND_LABELS[shape.kind]}</span>
                 <button type="button" className="plan-icon" aria-label={`Delete ${shape.label || KIND_LABELS[shape.kind]}`} onClick={() => removeShape(shape.id)}>
                   <TrashIcon />
                 </button>

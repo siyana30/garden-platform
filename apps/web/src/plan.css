@@ -172,8 +172,28 @@ button.plan-step:hover { border-color: #2f6b3a; }
   border-radius: 8px;
 }
 .plan-list-rows li.selected { background: #f1f6ef; }
+.plan-list-rows li.plan-row-item {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.35rem;
+  border: 1px dashed transparent;
+  cursor: grab;
+}
+.plan-list-rows li.plan-row-item.selected { border: 1px solid #2f6b3a; }
+.plan-list-rows li.plan-row-item.dragging { opacity: 0.45; }
+.plan-list-rows li.plan-row-item.drop-target { border-color: #2f6b3a; }
+.plan-row-grip { display: inline-flex; color: #1d2a1f; opacity: 0.55; }
+.plan-list-rows li.plan-row-item input[type="text"] {
+  background: transparent;
+  border-color: transparent;
+  font-weight: 600;
+  padding: 0.2rem 0.3rem;
+}
+.plan-list-rows li.plan-row-item input[type="text"]:focus { background: #ffffff; border-color: #2f6b3a; }
 .plan-list-rows input[type="text"] { min-width: 0; color: #1d2a1f; }
-.plan-list-kind { white-space: nowrap; }
+.plan-list-kind { white-space: nowrap; font-size: 0.85rem; color: #1d2a1f; opacity: 0.7; }
 .plan-list-rows .plan-icon { width: 30px; height: 30px; }
 
 /* Icon buttons */
