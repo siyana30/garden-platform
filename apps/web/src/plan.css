@@ -7,47 +7,84 @@
   overflow: hidden;
 }
 
-.plan-map { position: absolute; inset: 0; touch-action: none; user-select: none; }
+.plan-map { position: absolute; top: 64px; left: 0; right: 0; bottom: 0; touch-action: none; user-select: none; }
 
 .plan-svg { display: block; }
 
 .plan-label { fill: #1d2a1f; paint-order: stroke; stroke: #ffffff; stroke-width: 3px; }
 .plan-length { fill: #2f6b3a; font-weight: 600; paint-order: stroke; stroke: #ffffff; stroke-width: 3px; }
 
-/* Floating panels over the map */
-.plan-top-left {
+/* Top bar: project, save, undo, the four steps, zoom and north */
+.plan-topbar {
   position: absolute;
-  top: 16px;
-  left: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  padding: 0.9rem 1rem;
-  max-width: 360px;
-  z-index: 2;
-}
-.plan-title { display: flex; flex-direction: column; gap: 0.15rem; }
-.plan-title strong { font-size: 1.1rem; }
-.plan-title-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
-
-.plan-zoom {
-  position: absolute;
-  top: 16px;
-  right: 16px;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 64px;
+  z-index: 4;
   display: flex;
   align-items: center;
-  gap: 0.35rem;
-  padding: 0.35rem 0.5rem;
-  z-index: 2;
+  gap: 1rem;
+  padding: 0 14px;
+  background: #ffffff;
+  border-bottom: 1px solid #d6ddd2;
+  box-shadow: 0 1px 6px rgba(29, 42, 31, 0.08);
 }
+.plan-topbar-start { display: flex; align-items: center; gap: 0.6rem; min-width: 0; }
+.plan-topbar-title { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; }
+.plan-topbar-end { display: flex; align-items: center; gap: 0.4rem; margin-left: auto; }
+.plan-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  color: #5b6a5e;
+  white-space: nowrap;
+}
+.plan-status.saved { color: #2f6b3a; }
+.plan-status.failed { color: #b4442c; }
+
+.plan-steps { flex: 1; display: flex; justify-content: center; min-width: 0; }
+.plan-steps ol { display: flex; align-items: center; gap: 0.4rem; list-style: none; margin: 0; padding: 0; }
+.plan-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  background: #ffffff;
+  border: 1px solid #d6ddd2;
+  border-radius: 999px;
+  padding: 0.25rem 0.8rem 0.25rem 0.25rem;
+  font: inherit;
+  font-size: 0.88rem;
+  color: #5b6a5e;
+}
+button.plan-step { cursor: pointer; }
+button.plan-step:hover { border-color: #2f6b3a; }
+.plan-step-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  background: #e6ebe2;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+.plan-step.done .plan-step-number { background: #2f6b3a; color: #ffffff; }
+.plan-step.current { border-color: #2f6b3a; color: #1d2a1f; font-weight: 700; box-shadow: 0 0 0 2px #cfe2d2; }
+.plan-step.current .plan-step-number { background: #2f6b3a; color: #ffffff; }
+.plan-step.upcoming { opacity: 0.65; }
+
 .plan-zoom-value { min-width: 3.5rem; text-align: center; font-variant-numeric: tabular-nums; }
 
+/* Panels over the map, below the top bar */
 .plan-inspector {
   position: absolute;
-  top: 110px;
+  top: 80px;
   right: 16px;
   width: 300px;
-  max-height: calc(100vh - 260px);
+  max-height: calc(100vh - 180px);
   overflow: auto;
   padding: 0.9rem 1rem;
   display: flex;
@@ -77,7 +114,7 @@
 
 .plan-error {
   position: absolute;
-  top: 16px;
+  top: 80px;
   left: 50%;
   transform: translateX(-50%);
   max-width: 460px;
@@ -92,7 +129,7 @@
 /* The list of traced items, to the left of the map. It opens and closes. */
 .plan-list {
   position: absolute;
-  top: 170px;
+  top: 80px;
   left: 16px;
   width: 280px;
   padding: 0.5rem;
@@ -101,7 +138,7 @@
   flex-direction: column;
   gap: 0.4rem;
 }
-.plan-list.open { max-height: calc(100vh - 340px); }
+.plan-list.open { max-height: calc(100vh - 250px); }
 .plan-list.closed { width: auto; }
 .plan-list-toggle {
   display: flex;
@@ -200,16 +237,17 @@
 .plan-divider { width: 1px; height: 28px; background: #c4cdbf; margin: 0 6px; }
 
 @media (max-width: 900px) {
+  .plan-topbar { gap: 0.5rem; padding: 0 8px; }
+  .plan-topbar-title, .plan-step-name { display: none; }
   .plan-list { top: auto; bottom: 90px; left: 16px; width: calc(100vw - 32px); }
   .plan-list.open { max-height: 30vh; }
   .plan-inspector { width: auto; left: 16px; right: 16px; top: auto; bottom: 90px; max-height: 40vh; }
-  .plan-zoom { top: auto; bottom: 16px; right: 16px; }
 }
 
-/* North direction popover, under the zoom controls */
+/* North direction popover, under the top bar on the right */
 .plan-compass-pop {
   position: absolute;
-  top: 72px;
+  top: 76px;
   right: 16px;
   padding: 0.8rem;
   display: flex;

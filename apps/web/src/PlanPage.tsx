@@ -30,6 +30,7 @@ import {
   TreeIcon,
   UndoIcon,
 } from "./PlanIcons";
+import { PlanTopBar, type SaveState } from "./PlanTopBar";
 import "./plan.css";
 
 type Point = [number, number];
@@ -76,6 +77,17 @@ const MAX_ZOOM = 20;
 const DRAG_THRESHOLD = 4;
 // Shapes that can be dragged to a new place in select mode.
 const MOVABLE: PlanShapeKind[] = ["tree", "bed"];
+// Changes are saved this long after the last one. Edits to the same thing within 1.5 s are one undo step.
+const AUTOSAVE_DELAY_MS = 2000;
+const COALESCE_MS = 1500;
+const HISTORY_LIMIT = 50;
+
+// What Undo brings back: the traced shapes, the scale and the north direction.
+interface Snapshot {
+  shapes: PlanShape[];
+  metresPerPixel: number | null;
+  northDeg: number;
+}
 
 function messageOf(err: unknown): string {
   return err instanceof Error && err.message ? err.message : "Something went wrong. Please try again.";
@@ -152,6 +164,8 @@ export function PlanPage({ brief, onBack }: Props) {
   const [listOpen, setListOpen] = useState(true);
   const [northDeg, setNorthDeg] = useState(0);
   const [compassOpen, setCompassOpen] = useState(false);
+  const [history, setHistory] = useState<Snapshot[]>([]);
+  const lastEditRef = useRef<{ key: string; at: number } | null>(null);
 
   const [view, setView] = useState<View>({ zoom: 1, tx: 0, ty: 0 });
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -163,6 +177,7 @@ export function PlanPage({ brief, onBack }: Props) {
   const [scaleDirty, setScaleDirty] = useState(false);
   const [shapesDirty, setShapesDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -172,6 +187,11 @@ export function PlanPage({ brief, onBack }: Props) {
   const selected = shapes.find((s) => s.id === selectedId) ?? null;
   const boundary = shapes.find((s) => s.kind === "boundary") ?? null;
   const unsaved = scaleDirty || shapesDirty;
+  const scaleKey = JSON.stringify([baseFileId, metresPerPixel, W, H, northDeg]);
+  // The latest state, read after a save finishes, so edits made during the save stay unsaved.
+  const latestRef = useRef({ shapes, scaleKey });
+  latestRef.current = { shapes, scaleKey };
+  const saveState: SaveState = saving ? "saving" : saveFailed ? "failed" : unsaved ? "unsaved" : "saved";
 
   // Load the site (for its sketches) and the saved plan.
   useEffect(() => {
@@ -279,7 +299,10 @@ export function PlanPage({ brief, onBack }: Props) {
     const onMove = (e: PointerEvent) => {
       const screenDx = e.clientX - startX;
       const screenDy = e.clientY - startY;
-      if (!moved && Math.hypot(screenDx, screenDy) > DRAG_THRESHOLD) moved = true;
+      if (!moved && Math.hypot(screenDx, screenDy) > DRAG_THRESHOLD) {
+        moved = true;
+        recordEdit();
+      }
       if (!moved) return;
       const dx = screenDx / zoom;
       const dy = screenDy / zoom;
@@ -322,6 +345,7 @@ export function PlanPage({ brief, onBack }: Props) {
       return;
     }
     const shape: PlanShape = { id: newId(), kind: "tree", label: "", points: [point], radiusM: diameter / 2 };
+    recordEdit();
     setShapes((current) => [...current, shape]);
     setShapesDirty(true);
     setError(null);
@@ -356,6 +380,7 @@ export function PlanPage({ brief, onBack }: Props) {
       setError("The two points are too close together.");
       return;
     }
+    recordEdit();
     setMetresPerPixel(metres / pixels);
     setScaleDirty(true);
     setScalePoints([]);
@@ -385,6 +410,7 @@ export function PlanPage({ brief, onBack }: Props) {
       radiusM: null,
     };
     // A plan has one fence (boundary), so drawing a new one replaces the old.
+    recordEdit();
     setShapes((current) =>
       kind === "boundary" ? [...current.filter((s) => s.kind !== "boundary"), shape] : [...current, shape],
     );
@@ -409,13 +435,39 @@ export function PlanPage({ brief, onBack }: Props) {
     setTool(next);
   }
 
+  // Keeps the state before an edit, so Undo can bring it back. Repeated edits of the same thing count as one.
+  function recordEdit(key?: string) {
+    const now = Date.now();
+    const last = lastEditRef.current;
+    lastEditRef.current = { key: key ?? "", at: now };
+    if (key && last && last.key === key && now - last.at < COALESCE_MS) return;
+    const snapshot: Snapshot = { shapes, metresPerPixel, northDeg };
+    setHistory((current) => [...current.slice(-(HISTORY_LIMIT - 1)), snapshot]);
+  }
+
+  function undo() {
+    const previous = history[history.length - 1];
+    if (!previous) return;
+    setHistory((current) => current.slice(0, -1));
+    setShapes(previous.shapes);
+    setMetresPerPixel(previous.metresPerPixel);
+    setNorthDeg(previous.northDeg);
+    setShapesDirty(true);
+    setScaleDirty(true);
+    setSelectedId(null);
+    setError(null);
+    lastEditRef.current = null;
+  }
+
   function removeShape(id: string) {
+    recordEdit();
     setShapes((current) => current.filter((s) => s.id !== id));
     setShapesDirty(true);
     if (selectedId === id) setSelectedId(null);
   }
 
   function updateShape(id: string, changes: Partial<PlanShape>) {
+    recordEdit(changes.label !== undefined ? `label:${id}` : undefined);
     setShapes((current) => current.map((s) => (s.id === id ? { ...s, ...changes } : s)));
     setShapesDirty(true);
   }
@@ -437,6 +489,11 @@ export function PlanPage({ brief, onBack }: Props) {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA")) return;
+      if ((event.key === "z" || event.key === "Z") && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        undo();
+        return;
+      }
       if (event.key === "Enter" && drawPoints.length >= 3) {
         event.preventDefault();
         finishShape();
@@ -462,6 +519,7 @@ export function PlanPage({ brief, onBack }: Props) {
   // Sets which way north points on the plan. The plan itself is not turned.
   function changeNorth(degrees: number) {
     const normal = ((Math.round(degrees) % 360) + 360) % 360;
+    recordEdit("north");
     setNorthDeg(normal);
     setScaleDirty(true);
   }
@@ -507,35 +565,63 @@ export function PlanPage({ brief, onBack }: Props) {
     }
   }
 
-  async function handleSave() {
+  // Saves what has changed. Returns false if the save failed or is still running.
+  // The local shapes are kept as they are, so the selection and any typing survive an autosave.
+  async function save(): Promise<boolean> {
+    if (loading || saving) return false;
+    if (!unsaved) return true;
     setSaving(true);
+    setSaveFailed(false);
     setError(null);
-    setMessage(null);
     try {
-      let latest: Plan | null = null;
       if (scaleDirty) {
-        latest = await savePlanScale(brief.id, { baseFileId, metresPerPixel, canvasWidth: W, canvasHeight: H, northDeg });
+        await savePlanScale(brief.id, { baseFileId, metresPerPixel, canvasWidth: W, canvasHeight: H, northDeg });
       }
       if (shapesDirty) {
-        latest = await savePlanShapes(
+        await savePlanShapes(
           brief.id,
           shapes.map(({ kind, label, points, radiusM }) => ({ kind, label, points, radiusM })),
         );
       }
-      if (latest) {
-        setShapes(latest.shapes);
-        setMetresPerPixel(latest.metresPerPixel);
-        setBaseFileId(latest.baseFileId);
-      }
-      setScaleDirty(false);
-      setShapesDirty(false);
-      setMessage("Plan saved.");
+      // Only what was sent is marked saved. A change made during the save stays unsaved.
+      if (latestRef.current.shapes === shapes) setShapesDirty(false);
+      if (latestRef.current.scaleKey === scaleKey) setScaleDirty(false);
+      return true;
     } catch (err) {
+      setSaveFailed(true);
       setError(messageOf(err));
+      return false;
     } finally {
       setSaving(false);
     }
   }
+
+  // Going back to the setup saves first, and stays on the plan if the save fails.
+  async function openSetup() {
+    if (await save()) onBack();
+  }
+
+  // Saves on its own shortly after a change. After a failed save it waits for the next change or a manual save.
+  useEffect(() => {
+    if (!unsaved || saving || loading || saveFailed) return;
+    const timer = window.setTimeout(() => void save(), AUTOSAVE_DELAY_MS);
+    return () => window.clearTimeout(timer);
+    // save reads the current state, which is covered by these dependencies.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unsaved, saving, loading, saveFailed, shapes, metresPerPixel, northDeg, baseFileId, W, H]);
+
+  // A new change clears an earlier failed save, so autosave tries again.
+  useEffect(() => {
+    setSaveFailed(false);
+  }, [shapes, metresPerPixel, northDeg, baseFileId, W, H]);
+
+  // Warn before the page closes with changes that are not saved yet.
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsaved]);
 
   const fmtM = (value: number) => `${value.toFixed(1)} m`;
   const perimeter = boundary && metresPerPixel !== null ? pathLength(boundary.points, true) * metresPerPixel : null;
@@ -652,21 +738,36 @@ export function PlanPage({ brief, onBack }: Props) {
         </svg>
       </div>
 
-      <div className="plan-top-left card">
-        <div className="plan-title">
-          <strong>{displayName(brief)}</strong>
-          {unsaved && <span className="muted small">Unsaved changes</span>}
-          {message && <span className="muted small" role="status">{message}</span>}
-        </div>
-        <div className="plan-title-actions">
-          <button type="button" className="secondary" onClick={onBack}>
-            Back to overview
-          </button>
-          <button type="button" onClick={() => void handleSave()} disabled={!unsaved || saving || loading}>
-            {saving ? "Saving…" : "Save plan"}
-          </button>
-        </div>
-      </div>
+      <PlanTopBar
+        title={displayName(brief)}
+        saveState={saveState}
+        canSave={!loading && !saving && (unsaved || saveFailed)}
+        canUndo={history.length > 0 && !saving}
+        onSave={() => void save()}
+        onUndo={undo}
+        onOpenSetup={() => void openSetup()}
+      >
+        <button
+          type="button"
+          className="plan-icon"
+          aria-label="North direction"
+          title="North direction"
+          aria-expanded={compassOpen}
+          onClick={() => setCompassOpen(!compassOpen)}
+        >
+          <CompassIcon degrees={northDeg} />
+        </button>
+        <button type="button" className="plan-icon" onClick={() => zoomBy(1 / 1.25)} aria-label="Zoom out">
+          <MinusIcon />
+        </button>
+        <span className="plan-zoom-value">{Math.round(view.zoom * 100)}%</span>
+        <button type="button" className="plan-icon" onClick={() => zoomBy(1.25)} aria-label="Zoom in">
+          <PlusIcon />
+        </button>
+        <button type="button" className="plan-text-btn" onClick={fit}>
+          Fit
+        </button>
+      </PlanTopBar>
 
       <aside className={`plan-list card ${listOpen ? "open" : "closed"}`} aria-label="Traced items">
         <button
@@ -701,29 +802,6 @@ export function PlanPage({ brief, onBack }: Props) {
           </ul>
         )}
       </aside>
-
-      <div className="plan-zoom card" aria-label="Zoom">
-        <button
-          type="button"
-          className="plan-icon"
-          aria-label="North direction"
-          title="North direction"
-          aria-expanded={compassOpen}
-          onClick={() => setCompassOpen(!compassOpen)}
-        >
-          <CompassIcon degrees={northDeg} />
-        </button>
-        <button type="button" className="plan-icon" onClick={() => zoomBy(1 / 1.25)} aria-label="Zoom out">
-          <MinusIcon />
-        </button>
-        <span className="plan-zoom-value">{Math.round(view.zoom * 100)}%</span>
-        <button type="button" className="plan-icon" onClick={() => zoomBy(1.25)} aria-label="Zoom in">
-          <PlusIcon />
-        </button>
-        <button type="button" className="plan-text-btn" onClick={fit}>
-          Fit
-        </button>
-      </div>
 
       {compassOpen && (
         <div className="plan-compass-pop card">
@@ -851,6 +929,7 @@ export function PlanPage({ brief, onBack }: Props) {
         {!drawing && tool === "select" && !selected && (
           <>
             <h3>Base sketch</h3>
+            {message && <p className="small muted" role="status">{message}</p>}
             {imageFiles.length === 0 && !baseFileId && <p className="muted small">No sketch.</p>}
             {imageFiles.length > 0 && (
               <select aria-label="Base sketch" value={baseFileId ?? ""} onChange={(e) => chooseBase(e.target.value)}>
