@@ -16,6 +16,7 @@ import { displayName } from "./constants";
 import {
   BedIcon,
   CheckIcon,
+  CircleIcon,
   CloseIcon,
   FenceIcon,
   GarageIcon,
@@ -35,7 +36,7 @@ import "./plan.css";
 
 type Point = [number, number];
 type AreaKind = Exclude<PlanShapeKind, "tree">;
-type Tool = "select" | "scale" | "tree" | AreaKind;
+type Tool = "select" | "scale" | "tree" | "circle" | AreaKind;
 interface View {
   zoom: number; // screen pixels per plan pixel
   tx: number; // screen position of the plan's origin
@@ -77,9 +78,14 @@ const MAX_ZOOM = 20;
 const DRAG_THRESHOLD = 4;
 // Shapes that can be dragged to a new place in select mode.
 const MOVABLE: PlanShapeKind[] = ["tree", "bed"];
+// Trees and circles are round: placed by their centre and sized in metres.
+const isRound = (shape: PlanShape) => shape.kind === "tree" || shape.circle;
+const isMovable = (shape: PlanShape) => MOVABLE.includes(shape.kind) || shape.circle;
 // Changes are saved this long after the last one. Edits to the same thing within 1.5 s are one undo step.
 const AUTOSAVE_DELAY_MS = 2000;
 const COALESCE_MS = 1500;
+// Clicking within this many screen pixels of the first corner closes the shape.
+const CLOSE_SNAP_PX = 12;
 const HISTORY_LIMIT = 50;
 
 // What Undo brings back: the traced shapes, the scale and the north direction.
@@ -338,7 +344,7 @@ export function PlanPage({ brief, onBack }: Props) {
 
   // Trees and planting beds can be dragged to a new place. Other shapes stay where they are.
   function startMove(event: ReactPointerEvent<SVGGElement>, shape: PlanShape) {
-    if (event.button !== 0 || tool !== "select" || !MOVABLE.includes(shape.kind)) return;
+    if (event.button !== 0 || tool !== "select" || !isMovable(shape)) return;
     event.stopPropagation(); // the map must not pan when a shape is dragged
     const startX = event.clientX;
     const startY = event.clientY;
@@ -383,7 +389,7 @@ export function PlanPage({ brief, onBack }: Props) {
     return [round1((sx - view.tx) / view.zoom), round1((sy - view.ty) / view.zoom)];
   }
 
-  function placeTree(point: Point) {
+  function placeTree(point: Point, circle = false) {
     if (metresPerPixel === null) {
       setError("Set the scale first, so the crown can be drawn to its real size.");
       return;
@@ -393,7 +399,15 @@ export function PlanPage({ brief, onBack }: Props) {
       setError("Enter the crown diameter in metres.");
       return;
     }
-    const shape: PlanShape = { id: newId(), kind: "tree", label: "", points: [point], radiusM: diameter / 2, smooth: false };
+    const shape: PlanShape = {
+      id: newId(),
+      kind: circle ? "other" : "tree",
+      label: "",
+      points: [point],
+      radiusM: diameter / 2,
+      smooth: false,
+      circle,
+    };
     recordEdit();
     setShapes((current) => [...current, shape]);
     setShapesDirty(true);
@@ -411,10 +425,16 @@ export function PlanPage({ brief, onBack }: Props) {
       setSelectedId(null);
     } else if (tool === "scale") {
       if (scalePoints.length < 2) setScalePoints([...scalePoints, point]);
-    } else if (tool === "tree") {
-      placeTree(point);
+    } else if (tool === "tree" || tool === "circle") {
+      placeTree(point, tool === "circle");
     } else {
-      setDrawPoints([...drawPoints, point]);
+      const first = drawPoints[0];
+      const snapRadius = CLOSE_SNAP_PX / view.zoom;
+      if (drawPoints.length >= 3 && first && Math.hypot(point[0] - first[0], point[1] - first[1]) <= snapRadius) {
+        finishShape();
+      } else {
+        setDrawPoints([...drawPoints, point]);
+      }
     }
   }
 
@@ -445,7 +465,7 @@ export function PlanPage({ brief, onBack }: Props) {
   }
 
   function finishShape() {
-    if (tool === "select" || tool === "scale" || tool === "tree") return;
+    if (tool === "select" || tool === "scale" || tool === "tree" || tool === "circle") return;
     if (drawPoints.length < 3) {
       setError("A shape needs at least 3 corners.");
       return;
@@ -458,6 +478,7 @@ export function PlanPage({ brief, onBack }: Props) {
       points: drawPoints,
       radiusM: null,
       smooth: drawCurved,
+      circle: false,
     };
     // A plan has one fence (boundary), so drawing a new one replaces the old.
     recordEdit();
@@ -527,7 +548,7 @@ export function PlanPage({ brief, onBack }: Props) {
   }
 
   function setCrownDiameter(value: string) {
-    if (!selected || selected.kind !== "tree") return;
+    if (!selected || !isRound(selected)) return;
     const diameter = Number(value.replace(",", "."));
     if (Number.isFinite(diameter) && diameter > 0 && diameter <= 200) {
       updateSelected({ radiusM: diameter / 2 });
@@ -630,7 +651,7 @@ export function PlanPage({ brief, onBack }: Props) {
       if (shapesDirty) {
         await savePlanShapes(
           brief.id,
-          shapes.map(({ kind, label, points, radiusM, smooth }) => ({ kind, label, points, radiusM, smooth })),
+          shapes.map(({ kind, label, points, radiusM, smooth, circle }) => ({ kind, label, points, radiusM, smooth, circle })),
         );
       }
       // Only what was sent is marked saved. A change made during the save stays unsaved.
@@ -679,7 +700,7 @@ export function PlanPage({ brief, onBack }: Props) {
   const k = 1 / view.zoom; // keeps labels and strokes the same size on screen at any zoom
   const labelSize = 13 * k;
 
-  const drawing = tool !== "select" && tool !== "scale" && tool !== "tree";
+  const drawing = tool !== "select" && tool !== "scale" && tool !== "tree" && tool !== "circle";
   const mapCursor = tool === "select" ? "grab" : "crosshair";
   const baseUrl = baseFileId ? siteFileUrl(brief.id, baseFileId) : null;
 
@@ -714,9 +735,9 @@ export function PlanPage({ brief, onBack }: Props) {
                     }
                     setSelectedId(shape.id);
                   }}
-                  style={{ cursor: tool === "select" ? (MOVABLE.includes(shape.kind) ? "move" : "pointer") : undefined }}
+                  style={{ cursor: tool === "select" ? (isMovable(shape) ? "move" : "pointer") : undefined }}
                 >
-                  {shape.kind === "tree" ? (
+                  {isRound(shape) ? (
                     <>
                       <circle
                         cx={shape.points[0][0]}
@@ -842,7 +863,7 @@ export function PlanPage({ brief, onBack }: Props) {
                   onFocus={() => setSelectedId(shape.id)}
                   onChange={(e) => updateShape(shape.id, { label: e.target.value })}
                 />
-                <span className="muted small plan-list-kind">{KIND_LABELS[shape.kind]}</span>
+                <span className="muted small plan-list-kind">{shape.circle ? "Circle" : KIND_LABELS[shape.kind]}</span>
                 <button type="button" className="plan-icon" aria-label={`Delete ${shape.label || KIND_LABELS[shape.kind]}`} onClick={() => removeShape(shape.id)}>
                   <TrashIcon />
                 </button>
@@ -897,11 +918,11 @@ export function PlanPage({ brief, onBack }: Props) {
           </>
         )}
 
-        {tool === "tree" && (
+        {(tool === "tree" || tool === "circle") && (
           <>
-            <h3>Tree</h3>
+            <h3>{tool === "circle" ? "Circle" : "Tree"}</h3>
             <label className="plan-field">
-              Crown diameter (m)
+              {tool === "circle" ? "Diameter (m)" : "Crown diameter (m)"}
               <input
                 type="text"
                 inputMode="decimal"
@@ -938,7 +959,7 @@ export function PlanPage({ brief, onBack }: Props) {
 
         {selected && tool === "select" && (
           <>
-            <h3>{KIND_LABELS[selected.kind]}</h3>
+            <h3>{selected.circle ? "Circle" : KIND_LABELS[selected.kind]}</h3>
             <label className="plan-field">
               Name
               <input
@@ -948,9 +969,9 @@ export function PlanPage({ brief, onBack }: Props) {
                 onChange={(e) => updateSelected({ label: e.target.value })}
               />
             </label>
-            {selected.kind === "tree" ? (
+            {isRound(selected) ? (
               <label className="plan-field">
-                Crown diameter (m)
+                {selected.kind === "tree" ? "Crown diameter (m)" : "Diameter (m)"}
                 <input
                   type="text"
                   inputMode="decimal"
@@ -971,7 +992,7 @@ export function PlanPage({ brief, onBack }: Props) {
                     : "No scale yet"}
               </p>
             )}
-            {selected.kind !== "tree" && (
+            {!isRound(selected) && (
               <EdgeToggle curved={selected.smooth} onChange={(smooth) => updateSelected({ smooth })} />
             )}
             <button type="button" className="secondary" onClick={() => removeShape(selected.id)}>
@@ -1047,6 +1068,9 @@ export function PlanPage({ brief, onBack }: Props) {
             <Icon />
           </ToolButton>
         ))}
+        <ToolButton active={tool === "circle"} label="Circle" onClick={() => chooseTool("circle")}>
+          <CircleIcon />
+        </ToolButton>
       </nav>
     </section>
   );

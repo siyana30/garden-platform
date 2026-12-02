@@ -25,6 +25,7 @@ interface ShapeRow {
   points: [number, number][];
   radius_m: number | null;
   smooth: boolean;
+  circle: boolean;
 }
 
 interface SiteScaleRow {
@@ -53,7 +54,7 @@ async function loadPlan(briefId: string) {
     [briefId],
   );
   const { rows: shapes } = await pool.query<ShapeRow>(
-    "SELECT id, kind, label, points, radius_m, smooth FROM plan_shapes WHERE brief_id = $1 ORDER BY position",
+    "SELECT id, kind, label, points, radius_m, smooth, circle FROM plan_shapes WHERE brief_id = $1 ORDER BY position",
     [briefId],
   );
   return {
@@ -62,7 +63,7 @@ async function loadPlan(briefId: string) {
     canvasWidth: siteRows[0]?.plan_canvas_width ?? null,
     canvasHeight: siteRows[0]?.plan_canvas_height ?? null,
     northDeg: siteRows[0]?.plan_north_deg ?? null,
-    shapes: shapes.map((s) => ({ id: s.id, kind: s.kind, label: s.label, points: s.points, radiusM: s.radius_m, smooth: s.smooth })),
+    shapes: shapes.map((s) => ({ id: s.id, kind: s.kind, label: s.label, points: s.points, radiusM: s.radius_m, smooth: s.smooth, circle: s.circle })),
   };
 }
 
@@ -145,16 +146,18 @@ planRouter.put(
       const label = typeof shape.label === "string" ? shape.label.trim() : "";
       const points = Array.isArray(shape.points) ? shape.points : [];
       const isTree = kind === "tree";
+      // Trees and circles are placed by a centre point and sized by a radius in metres.
+      const isRound = isTree || shape.circle === true;
       if (!KINDS.includes(kind as (typeof KINDS)[number])) problems.push(`Shape ${index + 1} has an unknown kind.`);
       if (label.length > 80) problems.push(`Shape ${index + 1} has a label longer than 80 characters.`);
-      if (isTree ? points.length !== 1 : points.length < 3 || points.length > MAX_POINTS) {
-        problems.push(isTree ? `Tree ${index + 1} needs one centre point.` : `Shape ${index + 1} needs 3 to ${MAX_POINTS} points.`);
+      if (isRound ? points.length !== 1 : points.length < 3 || points.length > MAX_POINTS) {
+        problems.push(isRound ? `Shape ${index + 1} needs one centre point.` : `Shape ${index + 1} needs 3 to ${MAX_POINTS} points.`);
       }
       const radius = shape.radiusM === null || shape.radiusM === undefined ? null : Number(shape.radiusM);
-      if (isTree && (radius === null || !Number.isFinite(radius) || radius <= 0 || radius > 100)) {
-        problems.push(`Tree ${index + 1} needs a crown size between 0 and 100 m.`);
+      if (isRound && (radius === null || !Number.isFinite(radius) || radius <= 0 || radius > 100)) {
+        problems.push(`Shape ${index + 1} needs a size between 0 and 100 m.`);
       }
-      if (!isTree && shape.radiusM !== null && shape.radiusM !== undefined) {
+      if (!isRound && shape.radiusM !== null && shape.radiusM !== undefined) {
         problems.push(`Shape ${index + 1} cannot have a crown size.`);
       }
       const clean: [number, number][] = [];
@@ -168,7 +171,14 @@ planRouter.put(
         clean.push([x, y]);
       }
       if (kind === "boundary") boundaries += 1;
-      return { kind: String(kind), label, points: clean, radius: isTree ? radius : null, smooth: !isTree && shape.smooth === true };
+      return {
+        kind: String(kind),
+        label,
+        points: clean,
+        radius: isRound ? radius : null,
+        smooth: !isRound && shape.smooth === true,
+        circle: !isTree && shape.circle === true,
+      };
     });
     if (boundaries > 1) problems.push("A plan has one boundary.");
     if (problems.length > 0) {
@@ -182,8 +192,8 @@ planRouter.put(
       await client.query("DELETE FROM plan_shapes WHERE brief_id = $1", [res.locals.briefId]);
       for (const [position, shape] of shapes.entries()) {
         await client.query(
-          "INSERT INTO plan_shapes (brief_id, kind, label, points, position, radius_m, smooth) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-          [res.locals.briefId, shape.kind, shape.label, JSON.stringify(shape.points), position, shape.radius, shape.smooth],
+          "INSERT INTO plan_shapes (brief_id, kind, label, points, position, radius_m, smooth, circle) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+          [res.locals.briefId, shape.kind, shape.label, JSON.stringify(shape.points), position, shape.radius, shape.smooth, shape.circle],
         );
       }
       await client.query("COMMIT");

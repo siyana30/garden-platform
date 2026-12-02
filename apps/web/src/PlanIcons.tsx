@@ -70,3 +70,7 @@ export const MinusIcon = () => (
 export const TrashIcon = () => (
   <svg {...base} aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>
 );
+
+export const CircleIcon = () => (
+  <svg {...base} aria-hidden="true"><circle cx="12" cy="12" r="8" strokeDasharray="3 3" /></svg>
+);

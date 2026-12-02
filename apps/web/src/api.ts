@@ -270,6 +270,8 @@ export interface PlanShape {
   radiusM: number | null;
   // Curved edges: the points are passed through by a smooth curve instead of straight lines.
   smooth: boolean;
+  // Circles are "other" shapes drawn as a perfect circle. The point is the centre, the radius is in metres.
+  circle: boolean;
 }
 
 export interface Plan {
@@ -301,7 +303,7 @@ export function savePlanScale(
 
 export function savePlanShapes(
   briefId: string,
-  shapes: { kind: PlanShapeKind; label: string; points: [number, number][]; radiusM: number | null; smooth: boolean }[],
+  shapes: { kind: PlanShapeKind; label: string; points: [number, number][]; radiusM: number | null; smooth: boolean; circle: boolean }[],
 ): Promise<Plan> {
   return request(`/api/briefs/${briefId}/plan/shapes`, { method: "PUT", body: JSON.stringify({ shapes }) });
 }
