@@ -270,10 +270,26 @@ export function suggestLayout(shapes: PlanShape[], styles: string[], mpp: number
     }
   }
 
-  // Beds nearest the hub are placed first.
-  candidates.sort((a, b) => dist(a.centre, hub) - dist(b.centre, hub));
+  const byHub = (a: { centre: Point }, b: { centre: Point }) => dist(a.centre, hub) - dist(b.centre, hub);
+  // Beds beside the paths come first, nearest the hub. Then, for curved styles, a grid over the whole plot
+  // fills whatever free space is left, so beds still appear when the paths take most of the room.
+  const ordered = [...candidates].sort(byHub);
+  if (style === "organic") {
+    const r = ORGANIC_BED_RADIUS_M / mpp * 1.15;
+    const step = 2 * r + gap;
+    const xs = boundary.map((p) => p[0]);
+    const ys = boundary.map((p) => p[1]);
+    const grid: { centre: Point; radius: number; index: number }[] = [];
+    let n = 0;
+    for (let x = Math.min(...xs); x <= Math.max(...xs); x += step) {
+      for (let y = Math.min(...ys); y <= Math.max(...ys); y += step) {
+        grid.push({ centre: [x, y], radius: r, index: n++ });
+      }
+    }
+    ordered.push(...grid.sort(byHub));
+  }
   const accepted: { centre: Point; radius: number }[] = [];
-  for (const c of candidates) {
+  for (const c of ordered) {
     if (accepted.length >= MAX_BEDS) break;
     if (!insideBoundary(c.centre, c.radius, ctx)) continue;
     if (!isFree(c.centre, c.radius, obstacles, CLEAR_M / mpp)) continue;

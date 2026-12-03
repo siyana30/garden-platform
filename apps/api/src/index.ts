@@ -6,6 +6,7 @@ import { authRouter } from "./routes/auth.js";
 import { briefsRouter } from "./routes/briefs.js";
 import { geoRouter, siteRouter, stylesRouter } from "./routes/sites.js";
 import { planRouter } from "./routes/plan.js";
+import { plantsRouter } from "./routes/plants.js";
 
 // Never run without sign-in on a real server.
 if (process.env.NODE_ENV === "production" && process.env.SKIP_AUTH === "true") {
@@ -25,6 +26,7 @@ app.use("/api/auth", authRouter);
 app.use("/api/briefs/:briefId/site", siteRouter);
 app.use("/api/briefs/:briefId/styles", stylesRouter);
 app.use("/api/briefs/:briefId/plan", planRouter);
+app.use("/api/briefs/:briefId/plants", plantsRouter);
 app.use("/api/briefs", briefsRouter);
 app.use("/api/geo", geoRouter);
 

@@ -1,5 +1,16 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { getPlan, getSite, getStyles, savePlanShapes, type Brief, type Plan, type Site } from "./api";
+import {
+  getClimate,
+  getPlantOptions,
+  getPlan,
+  getSite,
+  getStyles,
+  savePlanShapes,
+  type Brief,
+  type PlantOption,
+  type Plan,
+  type Site,
+} from "./api";
 import { displayName } from "./constants";
 import { shapePath } from "./PlanPage";
 import { PlanTopBar } from "./PlanTopBar";
@@ -7,6 +18,13 @@ import { SunPanel } from "./SunPanel";
 import { suggestLayout, type Layout } from "./layoutSuggestions";
 import { areaSunHours } from "./sunHours";
 import "./design.css";
+
+const LIGHT_LABELS = { full: "Full sun", part: "Part sun", shade: "Shade" } as const;
+
+// Six or more sunny hours a day is full sun, three or more is part sun, and less is shade.
+function lightOf(hours: number): keyof typeof LIGHT_LABELS {
+  return hours >= 6 ? "full" : hours >= 3 ? "part" : "shade";
+}
 
 interface Props {
   brief: Brief;
@@ -53,6 +71,38 @@ export function DesignPage({ brief, onOpenSetup, onOpenPlan }: Props) {
       plan.metresPerPixel,
     );
   }, [site, plan]);
+
+  // Plants for each light level, fetched once for the site's zone.
+  const [plantsByLight, setPlantsByLight] = useState<Record<string, PlantOption[]> | null>(null);
+  const [zone, setZone] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    // The zone comes from the site's climate. Without it the plant list stays hidden.
+    getClimate(brief.id)
+      .then((climate) => {
+        if (!cancelled) setZone(climate.usdaZoneEstimate);
+      })
+      .catch(() => {
+        if (!cancelled) setZone(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [brief.id]);
+  useEffect(() => {
+    if (!zone) return;
+    let cancelled = false;
+    Promise.all((["full", "part", "shade"] as const).map((area) => getPlantOptions(brief.id, zone, area)))
+      .then(([full, part, shade]) => {
+        if (!cancelled) setPlantsByLight({ full, part, shade });
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Could not load the plants.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [brief.id, zone]);
 
   function suggest() {
     if (!plan || !plan.metresPerPixel) return;
@@ -155,6 +205,45 @@ export function DesignPage({ brief, onOpenSetup, onOpenPlan }: Props) {
           </section>
         ) : (
           <p className="design-note">Draw beds or patios on the plan to see the sun on each one.</p>
+        )}
+
+        {rows && rows.length > 0 && zone && (
+          <section className="design-section">
+            <h2>Plants for each area</h2>
+            {plantsByLight ? (
+              <table className="design-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Area</th>
+                    <th scope="col">Light</th>
+                    <th scope="col">Plants that suit it</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => {
+                    const light = lightOf(row.hours);
+                    const options = plantsByLight[light];
+                    return (
+                      <tr key={row.id}>
+                        <td>{row.label}</td>
+                        <td>{LIGHT_LABELS[light]}</td>
+                        <td>
+                          {options.length === 0
+                            ? "None in the catalogue for this zone and light."
+                            : `${options.length} plants: ${options
+                                .slice(0, 8)
+                                .map((p) => p.commonName || p.scientificName)
+                                .join(", ")}${options.length > 8 ? " and more" : ""}`}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            ) : (
+              <p className="design-note">Loading plants…</p>
+            )}
+          </section>
         )}
 
         <section className="design-section">

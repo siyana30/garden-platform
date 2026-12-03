@@ -299,6 +299,28 @@ export function getPlan(briefId: string): Promise<Plan> {
   return request(`/api/briefs/${briefId}/plan`);
 }
 
+export interface PlantOption {
+  scientificName: string;
+  commonName: string;
+  family: string | null;
+  kind: "tree" | "shrub" | "perennial" | "grass" | "groundcover" | "climber" | "bulb";
+  hardyZone: number;
+  heightM: number | null;
+  spreadM: number | null;
+  sun: "full" | "part" | "shade";
+  moisture: "dry" | "medium" | "wet";
+  droughtTolerant: boolean;
+  flowerColour: string;
+  foliageColour: string;
+  reviewed: boolean;
+}
+
+// Plants that survive the site's USDA zone and suit the sun on an area (full, part or shade).
+export function getPlantOptions(briefId: string, zone: string, area: "full" | "part" | "shade"): Promise<PlantOption[]> {
+  const query = new URLSearchParams({ zone, area });
+  return request<{ plants: PlantOption[] }>(`/api/briefs/${briefId}/plants?${query}`).then((data) => data.plants);
+}
+
 export function savePlanScale(
   briefId: string,
   scale: {
