@@ -258,7 +258,9 @@ export function completeBrief(id: string): Promise<Brief> {
   return request(`/api/briefs/${id}/complete`, { method: "POST" });
 }
 
-export type PlanShapeKind = "boundary" | "building" | "patio" | "garage" | "tree" | "bed" | "other";
+export type PlanShapeKind = "boundary" | "building" | "patio" | "garage" | "tree" | "bed" | "other" | "path" | "entrance";
+// How much light an obstacle lets through: solid walls and fences, open railings, or a canopy of leaves.
+export type PlanLight = "solid" | "open" | "canopy";
 
 // A shape on the plan. Points are in pixels of the base sketch.
 export interface PlanShape {
@@ -274,6 +276,11 @@ export interface PlanShape {
   circle: boolean;
   // Colour for "other" shapes only. Null means the default colour.
   colour: PlanColour | null;
+  // Height in metres, entered by hand. Used for shadows later.
+  heightM: number | null;
+  light: PlanLight | null;
+  // Paths only: the width in metres.
+  widthM: number | null;
 }
 
 export type PlanColour = "green" | "blue" | "red" | "yellow" | "purple";
@@ -307,7 +314,18 @@ export function savePlanScale(
 
 export function savePlanShapes(
   briefId: string,
-  shapes: { kind: PlanShapeKind; label: string; points: [number, number][]; radiusM: number | null; smooth: boolean; circle: boolean; colour: PlanColour | null }[],
+  shapes: {
+    kind: PlanShapeKind;
+    label: string;
+    points: [number, number][];
+    radiusM: number | null;
+    smooth: boolean;
+    circle: boolean;
+    colour: PlanColour | null;
+    heightM: number | null;
+    light: PlanLight | null;
+    widthM: number | null;
+  }[],
 ): Promise<Plan> {
   return request(`/api/briefs/${briefId}/plan/shapes`, { method: "PUT", body: JSON.stringify({ shapes }) });
 }

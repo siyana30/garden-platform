@@ -9,6 +9,7 @@ import {
   type Brief,
   type Plan,
   type PlanColour,
+  type PlanLight,
   type PlanShape,
   type PlanShapeKind,
   type Site,
@@ -19,6 +20,7 @@ import {
   CheckIcon,
   CircleIcon,
   CloseIcon,
+  EntranceIcon,
   FenceIcon,
   GarageIcon,
   HandIcon,
@@ -26,6 +28,7 @@ import {
   MinusIcon,
   OtherIcon,
   PatioIcon,
+  PathIcon,
   PlusIcon,
   RulerIcon,
   TrashIcon,
@@ -37,7 +40,7 @@ import "./plan.css";
 
 type Point = [number, number];
 type AreaKind = Exclude<PlanShapeKind, "tree">;
-type Tool = "select" | "scale" | "tree" | "circle" | AreaKind;
+type Tool = "select" | "scale" | "tree" | "circle" | "entrance" | AreaKind;
 interface View {
   zoom: number; // screen pixels per plan pixel
   tx: number; // screen position of the plan's origin
@@ -52,6 +55,8 @@ const KIND_LABELS: Record<PlanShapeKind, string> = {
   tree: "Tree",
   bed: "Planting bed",
   other: "Other",
+  path: "Path",
+  entrance: "Entrance",
 };
 
 const AREA_TOOLS: { tool: AreaKind; icon: ComponentType }[] = [
@@ -60,6 +65,7 @@ const AREA_TOOLS: { tool: AreaKind; icon: ComponentType }[] = [
   { tool: "patio", icon: PatioIcon },
   { tool: "garage", icon: GarageIcon },
   { tool: "bed", icon: BedIcon },
+  { tool: "path", icon: PathIcon },
   { tool: "other", icon: OtherIcon },
 ];
 
@@ -71,7 +77,22 @@ const FILL: Record<PlanShapeKind, string> = {
   tree: "#4f8a46",
   bed: "#b9d9a8",
   other: "#d7dbe3",
+  path: "#c9b58a",
+  entrance: "#ffffff",
 };
+
+// Obstacles that can cast shadows get a height and a light setting.
+const HEIGHT_KINDS: PlanShapeKind[] = ["boundary", "building", "garage", "tree", "other"];
+const LIGHTS: { key: PlanLight; label: string }[] = [
+  { key: "solid", label: "Solid" },
+  { key: "open", label: "Open" },
+  { key: "canopy", label: "Canopy" },
+];
+const isEntrance = (shape: PlanShape) => shape.kind === "entrance";
+const isPath = (shape: PlanShape) => shape.kind === "path";
+// Length of an open line through the points, in plan pixels.
+const polylineLength = (points: Point[]) =>
+  points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p[0] - points[i][0], p[1] - points[i][1]), 0);
 
 // Colours for "other" shapes: soft fills on the canvas, with the names used in the list and the database.
 const COLOURS: { key: PlanColour; label: string; fill: string }[] = [
@@ -94,7 +115,7 @@ const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 20;
 const DRAG_THRESHOLD = 4;
 // Shapes that can be dragged to a new place in select mode.
-const MOVABLE: PlanShapeKind[] = ["tree", "bed"];
+const MOVABLE: PlanShapeKind[] = ["tree", "bed", "entrance"];
 // Trees and circles are round: placed by their centre and sized in metres.
 const isRound = (shape: PlanShape) => shape.kind === "tree" || shape.circle;
 const isMovable = (shape: PlanShape) => MOVABLE.includes(shape.kind) || shape.circle;
@@ -233,6 +254,7 @@ export function PlanPage({ brief, onBack }: Props) {
   const [drawPoints, setDrawPoints] = useState<Point[]>([]);
   const [drawName, setDrawName] = useState("");
   const [drawCurved, setDrawCurved] = useState(false);
+  const [drawWidth, setDrawWidth] = useState("1.2");
   const [drawColour, setDrawColour] = useState<PlanColour | null>(null);
   const [scalePoints, setScalePoints] = useState<Point[]>([]);
   const [scaleDistance, setScaleDistance] = useState("");
@@ -480,10 +502,35 @@ export function PlanPage({ brief, onBack }: Props) {
       smooth: false,
       circle,
       colour: circle ? drawColour : null,
+      heightM: null,
+      light: null,
+      widthM: null,
     };
     recordEdit();
     setShapes((current) => [...current, shape]);
     setShapesDirty(true);
+    setError(null);
+  }
+
+  // An entrance is a single marker, so one click places it.
+  function placeEntrance(point: Point) {
+    const shape: PlanShape = {
+      id: newId(),
+      kind: "entrance",
+      label: drawName.trim() || KIND_LABELS.entrance,
+      points: [point],
+      radiusM: null,
+      smooth: false,
+      circle: false,
+      colour: null,
+      heightM: null,
+      light: null,
+      widthM: null,
+    };
+    recordEdit();
+    setShapes((current) => [...current, shape]);
+    setShapesDirty(true);
+    setDrawName("");
     setError(null);
   }
 
@@ -501,6 +548,11 @@ export function PlanPage({ brief, onBack }: Props) {
       if (scalePoints.length < 2) setScalePoints([...scalePoints, point]);
     } else if (tool === "tree" || tool === "circle") {
       placeTree(point, tool === "circle");
+    } else if (tool === "entrance") {
+      placeEntrance(point);
+    } else if (tool === "path") {
+      // Paths are open lines: every click adds a point, and Finish or Enter ends the path.
+      setDrawPoints([...drawPoints, point]);
     } else {
       const first = drawPoints[0];
       const snapRadius = CLOSE_SNAP_PX / view.zoom;
@@ -539,9 +591,15 @@ export function PlanPage({ brief, onBack }: Props) {
   }
 
   function finishShape() {
-    if (tool === "select" || tool === "scale" || tool === "tree" || tool === "circle") return;
-    if (drawPoints.length < 3) {
-      setError("A shape needs at least 3 corners.");
+    if (tool === "select" || tool === "scale" || tool === "tree" || tool === "circle" || tool === "entrance") return;
+    const minPoints = tool === "path" ? 2 : 3;
+    if (drawPoints.length < minPoints) {
+      setError(tool === "path" ? "A path needs at least 2 points." : "A shape needs at least 3 corners.");
+      return;
+    }
+    const width = Number(drawWidth.replace(",", "."));
+    if (tool === "path" && (!Number.isFinite(width) || width <= 0 || width > 10)) {
+      setError("Enter the path width in metres, up to 10.");
       return;
     }
     const kind = tool;
@@ -554,6 +612,9 @@ export function PlanPage({ brief, onBack }: Props) {
       smooth: drawCurved,
       circle: false,
       colour: kind === "other" ? drawColour : null,
+      heightM: null,
+      light: null,
+      widthM: kind === "path" ? width : null,
     };
     // A plan has one fence (boundary), so drawing a new one replaces the old.
     recordEdit();
@@ -631,6 +692,17 @@ export function PlanPage({ brief, onBack }: Props) {
     }
   }
 
+  // Heights and widths typed by hand: an empty field clears the value, and anything out of range is ignored.
+  function setSelectedNumber(field: "heightM" | "widthM", value: string, max: number) {
+    if (!selected) return;
+    if (value.trim() === "") {
+      updateSelected({ [field]: null } as Partial<PlanShape>);
+      return;
+    }
+    const n = Number(value.replace(",", "."));
+    if (Number.isFinite(n) && n > 0 && n <= max) updateSelected({ [field]: n } as Partial<PlanShape>);
+  }
+
   // Keyboard: Enter finishes a shape, Escape cancels, Backspace undoes a corner, Delete removes the selection.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -641,7 +713,7 @@ export function PlanPage({ brief, onBack }: Props) {
         undo();
         return;
       }
-      if (event.key === "Enter" && drawPoints.length >= 3) {
+      if (event.key === "Enter" && drawPoints.length >= (tool === "path" ? 2 : 3)) {
         event.preventDefault();
         finishShape();
       } else if ((event.key === "v" || event.key === "V") && !event.metaKey && !event.ctrlKey) {
@@ -728,7 +800,18 @@ export function PlanPage({ brief, onBack }: Props) {
       if (shapesDirty) {
         await savePlanShapes(
           brief.id,
-          shapes.map(({ kind, label, points, radiusM, smooth, circle, colour }) => ({ kind, label, points, radiusM, smooth, circle, colour })),
+          shapes.map(({ kind, label, points, radiusM, smooth, circle, colour, heightM, light, widthM }) => ({
+            kind,
+            label,
+            points,
+            radiusM,
+            smooth,
+            circle,
+            colour,
+            heightM,
+            light,
+            widthM,
+          })),
         );
       }
       // Only what was sent is marked saved. A change made during the save stays unsaved.
@@ -777,7 +860,7 @@ export function PlanPage({ brief, onBack }: Props) {
   const k = 1 / view.zoom; // keeps labels and strokes the same size on screen at any zoom
   const labelSize = 13 * k;
 
-  const drawing = tool !== "select" && tool !== "scale" && tool !== "tree" && tool !== "circle";
+  const drawing = tool !== "select" && tool !== "scale" && tool !== "tree" && tool !== "circle" && tool !== "entrance";
   const mapCursor = tool === "select" ? "grab" : "crosshair";
   const baseUrl = baseFileId ? siteFileUrl(brief.id, baseFileId) : null;
 
@@ -804,7 +887,7 @@ export function PlanPage({ brief, onBack }: Props) {
                   key={shape.id}
                   onPointerDown={(e) => startMove(e, shape)}
                   onDoubleClick={(e) => {
-                    if (tool !== "select" || isRound(shape)) return;
+                    if (tool !== "select" || isRound(shape) || isEntrance(shape)) return;
                     e.stopPropagation();
                     setEditingId(shape.id);
                     setSelectedId(shape.id);
@@ -820,7 +903,41 @@ export function PlanPage({ brief, onBack }: Props) {
                   }}
                   style={{ cursor: tool === "select" ? (isMovable(shape) ? "move" : "pointer") : undefined }}
                 >
-                  {isRound(shape) ? (
+                  {isEntrance(shape) ? (
+                    <>
+                      <circle
+                        cx={shape.points[0][0]}
+                        cy={shape.points[0][1]}
+                        r={7 * k}
+                        fill="#ffffff"
+                        stroke={selectStroke}
+                        strokeWidth={strokeW}
+                        vectorEffect="non-scaling-stroke"
+                        pointerEvents="all"
+                      />
+                      <text x={shape.points[0][0]} y={shape.points[0][1] - 11 * k} fontSize={labelSize} textAnchor="middle" className="plan-label">
+                        {shape.label}
+                      </text>
+                    </>
+                  ) : isPath(shape) ? (
+                    <>
+                      {/* A wide invisible line makes the path easy to click; the visible line shows its real width. */}
+                      <path d={shapePath(shape.points, shape.smooth, false)} fill="none" stroke="transparent" strokeWidth={12 * k} pointerEvents="stroke" />
+                      <path
+                        d={shapePath(shape.points, shape.smooth, false)}
+                        fill="none"
+                        stroke={isSelected ? "#2f6b3a" : FILL.path}
+                        strokeWidth={metresPerPixel !== null && shape.widthM ? shape.widthM / metresPerPixel : 4 * k}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        pointerEvents="none"
+                      />
+                      <text x={c[0]} y={c[1] - labelSize * 0.8} fontSize={labelSize} textAnchor="middle" className="plan-label">
+                        {shape.label}
+                        {shape.widthM ? ` · ${shape.widthM} m wide` : ""}
+                      </text>
+                    </>
+                  ) : isRound(shape) ? (
                     <>
                       <circle
                         cx={shape.points[0][0]}
@@ -880,7 +997,7 @@ export function PlanPage({ brief, onBack }: Props) {
 
             {(() => {
               const editing = shapes.find((s) => s.id === editingId);
-              if (!editing || isRound(editing)) return null;
+              if (!editing || isRound(editing) || isEntrance(editing)) return null;
               return (
                 <g>
                   {editing.points.map((p, i) => (
@@ -1089,11 +1206,17 @@ export function PlanPage({ brief, onBack }: Props) {
               Name
               <input type="text" maxLength={80} value={drawName} onChange={(e) => setDrawName(e.target.value)} placeholder={KIND_LABELS[tool as AreaKind]} />
             </label>
-            <p className="small">Corners: {drawPoints.length}</p>
+            <p className="small">{tool === "path" ? "Points" : "Corners"}: {drawPoints.length}</p>
+            {tool === "path" && (
+              <label className="plan-field">
+                Width (m)
+                <input type="text" inputMode="decimal" value={drawWidth} onChange={(e) => setDrawWidth(e.target.value)} />
+              </label>
+            )}
             <EdgeToggle curved={drawCurved} onChange={setDrawCurved} />
             {tool === "other" && <ColourPicker value={drawColour} onChange={setDrawColour} />}
             <div className="plan-row">
-              <button type="button" className="plan-action" onClick={finishShape} disabled={drawPoints.length < 3}>
+              <button type="button" className="plan-action" onClick={finishShape} disabled={drawPoints.length < (tool === "path" ? 2 : 3)}>
                 <CheckIcon /> Finish
               </button>
               <button type="button" className="plan-action secondary" onClick={() => setDrawPoints(drawPoints.slice(0, -1))} disabled={drawPoints.length === 0}>
@@ -1132,19 +1255,54 @@ export function PlanPage({ brief, onBack }: Props) {
                   }}
                 />
               </label>
-            ) : (
+            ) : isEntrance(selected) ? null : (
               <p className="small muted">
-                {selected.kind === "boundary"
+                {isPath(selected)
+                  ? `Length ${metresPerPixel !== null ? fmtM(polylineLength(selected.points) * metresPerPixel) : "–"}`
+                  : selected.kind === "boundary"
                   ? `Perimeter ${perimeter !== null ? fmtM(perimeter) : "–"} · area ${boundaryArea !== null ? `${boundaryArea.toFixed(0)} m²` : "–"}`
                   : metresPerPixel !== null
                     ? `Area ${(polygonArea(outlineOf(selected.points, selected.smooth)) * metresPerPixel ** 2).toFixed(1)} m²`
                     : "No scale yet"}
               </p>
             )}
+            {isPath(selected) && (
+              <label className="plan-field">
+                Width (m)
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  defaultValue={selected.widthM ?? ""}
+                  key={`w-${selected.id}-${selected.widthM}`}
+                  onBlur={(e) => setSelectedNumber("widthM", e.target.value, 10)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") setSelectedNumber("widthM", (e.target as HTMLInputElement).value, 10);
+                  }}
+                />
+              </label>
+            )}
+            {HEIGHT_KINDS.includes(selected.kind) && (
+              <>
+                <label className="plan-field">
+                  Height (m)
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    defaultValue={selected.heightM ?? ""}
+                    key={`h-${selected.id}-${selected.heightM}`}
+                    onBlur={(e) => setSelectedNumber("heightM", e.target.value, 100)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") setSelectedNumber("heightM", (e.target as HTMLInputElement).value, 100);
+                    }}
+                  />
+                </label>
+                <LightToggle value={selected.light} onChange={(light) => updateSelected({ light })} />
+              </>
+            )}
             {selected.kind === "other" && (
               <ColourPicker value={selected.colour} onChange={(colour) => updateSelected({ colour })} />
             )}
-            {!isRound(selected) && (
+            {!isRound(selected) && !isEntrance(selected) && (
               <EdgeToggle curved={selected.smooth} onChange={(smooth) => updateSelected({ smooth })} />
             )}
             <button type="button" className="secondary" onClick={() => removeShape(selected.id)}>
@@ -1213,6 +1371,9 @@ export function PlanPage({ brief, onBack }: Props) {
         </ToolButton>
         <ToolButton active={tool === "tree"} label="Tree" onClick={() => chooseTool("tree")}>
           <TreeIcon />
+        </ToolButton>
+        <ToolButton active={tool === "entrance"} label="Entrance" onClick={() => chooseTool("entrance")}>
+          <EntranceIcon />
         </ToolButton>
         <span className="plan-divider" />
         {AREA_TOOLS.map(({ tool: t, icon: Icon }) => (
@@ -1316,6 +1477,28 @@ function EdgeToggle({ curved, onChange }: { curved: boolean; onChange: (curved: 
         <button type="button" className={curved ? "on" : ""} aria-pressed={curved} onClick={() => onChange(true)}>
           Curved
         </button>
+      </div>
+    </div>
+  );
+}
+
+// How much light an obstacle lets through. Nothing is selected until one is chosen.
+function LightToggle({ value, onChange }: { value: PlanLight | null; onChange: (light: PlanLight) => void }) {
+  return (
+    <div className="plan-edge-toggle">
+      <span className="small muted">Light</span>
+      <div className="plan-segment" role="group" aria-label="Light through the object">
+        {LIGHTS.map((option) => (
+          <button
+            key={option.key}
+            type="button"
+            className={value === option.key ? "on" : ""}
+            aria-pressed={value === option.key}
+            onClick={() => onChange(option.key)}
+          >
+            {option.label}
+          </button>
+        ))}
       </div>
     </div>
   );

@@ -74,3 +74,13 @@ export const TrashIcon = () => (
 export const CircleIcon = () => (
   <svg {...base} aria-hidden="true"><circle cx="12" cy="12" r="8" strokeDasharray="3 3" /></svg>
 );
+
+// A winding path between two points.
+export const PathIcon = () => (
+  <svg {...base} aria-hidden="true"><path d="M4 19c4-1 3-7 8-7s4-5 8-6" /></svg>
+);
+
+// An entrance: a gate or door marked as a point.
+export const EntranceIcon = () => (
+  <svg {...base} aria-hidden="true"><path d="M7 20V8l5-4 5 4v12" /><path d="M4 20h16" /></svg>
+);

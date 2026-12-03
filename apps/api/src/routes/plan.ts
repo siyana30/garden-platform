@@ -3,8 +3,9 @@ import { requireDesigner } from "../auth.js";
 import { pool } from "../db.js";
 import { ownsBrief } from "./sites.js";
 
-const KINDS = ["boundary", "building", "patio", "garage", "tree", "bed", "other"] as const;
+const KINDS = ["boundary", "building", "patio", "garage", "tree", "bed", "other", "path", "entrance"] as const;
 const COLOURS = ["green", "blue", "red", "yellow", "purple"] as const;
+const LIGHTS = ["solid", "open", "canopy"] as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_SHAPES = 200;
 const MAX_POINTS = 1000;
@@ -28,6 +29,9 @@ interface ShapeRow {
   smooth: boolean;
   circle: boolean;
   colour: string | null;
+  height_m: number | null;
+  light: string | null;
+  width_m: number | null;
 }
 
 interface SiteScaleRow {
@@ -56,7 +60,7 @@ async function loadPlan(briefId: string) {
     [briefId],
   );
   const { rows: shapes } = await pool.query<ShapeRow>(
-    "SELECT id, kind, label, points, radius_m, smooth, circle, colour FROM plan_shapes WHERE brief_id = $1 ORDER BY position",
+    "SELECT id, kind, label, points, radius_m, smooth, circle, colour, height_m, light, width_m FROM plan_shapes WHERE brief_id = $1 ORDER BY position",
     [briefId],
   );
   return {
@@ -65,7 +69,19 @@ async function loadPlan(briefId: string) {
     canvasWidth: siteRows[0]?.plan_canvas_width ?? null,
     canvasHeight: siteRows[0]?.plan_canvas_height ?? null,
     northDeg: siteRows[0]?.plan_north_deg ?? null,
-    shapes: shapes.map((s) => ({ id: s.id, kind: s.kind, label: s.label, points: s.points, radiusM: s.radius_m, smooth: s.smooth, circle: s.circle, colour: s.colour })),
+    shapes: shapes.map((s) => ({
+      id: s.id,
+      kind: s.kind,
+      label: s.label,
+      points: s.points,
+      radiusM: s.radius_m,
+      smooth: s.smooth,
+      circle: s.circle,
+      colour: s.colour,
+      heightM: s.height_m,
+      light: s.light,
+      widthM: s.width_m,
+    })),
   };
 }
 
@@ -148,12 +164,37 @@ planRouter.put(
       const label = typeof shape.label === "string" ? shape.label.trim() : "";
       const points = Array.isArray(shape.points) ? shape.points : [];
       const isTree = kind === "tree";
+      const isEntrance = kind === "entrance";
+      const isPath = kind === "path";
       // Trees and circles are placed by a centre point and sized by a radius in metres.
       const isRound = isTree || shape.circle === true;
+      // Entrances are a single point. Paths are open lines of two or more points. Areas need three.
+      const minPoints = isPath ? 2 : 3;
       if (!KINDS.includes(kind as (typeof KINDS)[number])) problems.push(`Shape ${index + 1} has an unknown kind.`);
       if (label.length > 80) problems.push(`Shape ${index + 1} has a label longer than 80 characters.`);
-      if (isRound ? points.length !== 1 : points.length < 3 || points.length > MAX_POINTS) {
-        problems.push(isRound ? `Shape ${index + 1} needs one centre point.` : `Shape ${index + 1} needs 3 to ${MAX_POINTS} points.`);
+      if (isRound || isEntrance ? points.length !== 1 : points.length < minPoints || points.length > MAX_POINTS) {
+        problems.push(
+          isRound
+            ? `Shape ${index + 1} needs one centre point.`
+            : isEntrance
+              ? `Shape ${index + 1} needs one point.`
+              : `Shape ${index + 1} needs ${minPoints} to ${MAX_POINTS} points.`,
+        );
+      }
+      // Paths have a width in metres. Heights and light settings are optional and entered by hand.
+      const widthM = shape.widthM === null || shape.widthM === undefined ? null : Number(shape.widthM);
+      if (isPath && (widthM === null || !Number.isFinite(widthM) || widthM <= 0 || widthM > 10)) {
+        problems.push(`Shape ${index + 1} needs a width between 0 and 10 m.`);
+      }
+      if (!isPath && widthM !== null) problems.push(`Shape ${index + 1} cannot have a width.`);
+      const heightM = shape.heightM === null || shape.heightM === undefined ? null : Number(shape.heightM);
+      if (heightM !== null && (!Number.isFinite(heightM) || heightM <= 0 || heightM > 100)) {
+        problems.push(`Shape ${index + 1} needs a height between 0 and 100 m.`);
+      }
+      if (isEntrance && heightM !== null) problems.push(`Shape ${index + 1} cannot have a height.`);
+      const light = shape.light === null || shape.light === undefined ? null : String(shape.light);
+      if (light !== null && !LIGHTS.includes(light as (typeof LIGHTS)[number])) {
+        problems.push(`Shape ${index + 1} has an unknown light setting.`);
       }
       const radius = shape.radiusM === null || shape.radiusM === undefined ? null : Number(shape.radiusM);
       if (isRound && (radius === null || !Number.isFinite(radius) || radius <= 0 || radius > 100)) {
@@ -183,9 +224,12 @@ planRouter.put(
         label,
         points: clean,
         radius: isRound ? radius : null,
-        smooth: !isRound && shape.smooth === true,
+        smooth: !isRound && !isEntrance && shape.smooth === true,
         circle: !isTree && shape.circle === true,
         colour: kind === "other" ? colour : null,
+        height: isEntrance ? null : heightM,
+        light,
+        width: isPath ? widthM : null,
       };
     });
     if (boundaries > 1) problems.push("A plan has one boundary.");
@@ -200,8 +244,21 @@ planRouter.put(
       await client.query("DELETE FROM plan_shapes WHERE brief_id = $1", [res.locals.briefId]);
       for (const [position, shape] of shapes.entries()) {
         await client.query(
-          "INSERT INTO plan_shapes (brief_id, kind, label, points, position, radius_m, smooth, circle, colour) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-          [res.locals.briefId, shape.kind, shape.label, JSON.stringify(shape.points), position, shape.radius, shape.smooth, shape.circle, shape.colour],
+          "INSERT INTO plan_shapes (brief_id, kind, label, points, position, radius_m, smooth, circle, colour, height_m, light, width_m) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+          [
+            res.locals.briefId,
+            shape.kind,
+            shape.label,
+            JSON.stringify(shape.points),
+            position,
+            shape.radius,
+            shape.smooth,
+            shape.circle,
+            shape.colour,
+            shape.height,
+            shape.light,
+            shape.width,
+          ],
         );
       }
       await client.query("COMMIT");
