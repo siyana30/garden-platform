@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { getPlan, getSite, type Brief, type Plan, type Site } from "./api";
+import { getPlan, getSite, getStyles, savePlanShapes, type Brief, type Plan, type Site } from "./api";
 import { displayName } from "./constants";
+import { shapePath } from "./PlanPage";
 import { PlanTopBar } from "./PlanTopBar";
 import { SunPanel } from "./SunPanel";
+import { suggestLayout, type Layout } from "./layoutSuggestions";
 import { areaSunHours } from "./sunHours";
 import "./design.css";
 
@@ -12,20 +14,25 @@ interface Props {
   onOpenPlan: () => void;
 }
 
-// Step 3. The planting design itself is still to come. For now it shows the direct sun each bed and patio gets.
+// Step 3. Shows the direct sun each bed and patio gets, and suggests beds and paths for the empty part of the plot.
 export function DesignPage({ brief, onOpenSetup, onOpenPlan }: Props) {
   const [sunOpen, setSunOpen] = useState(false);
   const [site, setSite] = useState<Site | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
+  const [styles, setStyles] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [layout, setLayout] = useState<Layout | null>(null);
+  const [suggestNote, setSuggestNote] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([getSite(brief.id), getPlan(brief.id)])
-      .then(([loadedSite, loadedPlan]) => {
+    Promise.all([getSite(brief.id), getPlan(brief.id), getStyles(brief.id)])
+      .then(([loadedSite, loadedPlan, loadedStyles]) => {
         if (!cancelled) {
           setSite(loadedSite);
           setPlan(loadedPlan);
+          setStyles(loadedStyles);
         }
       })
       .catch((err: unknown) => {
@@ -47,6 +54,68 @@ export function DesignPage({ brief, onOpenSetup, onOpenPlan }: Props) {
     );
   }, [site, plan]);
 
+  function suggest() {
+    if (!plan || !plan.metresPerPixel) return;
+    const result = suggestLayout(plan.shapes, styles, plan.metresPerPixel);
+    if (!result) {
+      setLayout(null);
+      setSuggestNote(
+        styles.length === 0
+          ? "Choose a style in Setup first."
+          : "Trace the boundary on the plan first.",
+      );
+      return;
+    }
+    setLayout(result);
+    setSuggestNote(
+      result.shapes.length === 0
+        ? "No space is free for beds on this plot."
+        : result.hasEntrance
+          ? null
+          : "No entrance on the plan, so no paths are suggested. Add one on the plan.",
+    );
+  }
+
+  // Saves the suggestions with the shapes already on the plan. The plan is saved as one list.
+  async function addToPlan() {
+    if (!plan || !layout) return;
+    setAdding(true);
+    try {
+      const existing = plan.shapes.map((s) => ({
+        kind: s.kind,
+        label: s.label,
+        points: s.points,
+        radiusM: s.radiusM,
+        smooth: s.smooth,
+        circle: s.circle,
+        colour: s.colour,
+        heightM: s.heightM,
+        light: s.light,
+        widthM: s.widthM,
+      }));
+      const added = layout.shapes.map((s) => ({
+        kind: s.kind,
+        label: s.label,
+        points: s.points,
+        radiusM: null,
+        smooth: s.smooth,
+        circle: false,
+        colour: null,
+        heightM: null,
+        light: null,
+        widthM: s.widthM,
+      }));
+      const saved = await savePlanShapes(brief.id, [...existing, ...added]);
+      setPlan(saved);
+      setLayout(null);
+      setSuggestNote(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add the suggestions to the plan.");
+    } finally {
+      setAdding(false);
+    }
+  }
+
   let content: ReactNode;
   if (error) {
     content = <p role="alert">{error}</p>;
@@ -56,31 +125,114 @@ export function DesignPage({ brief, onOpenSetup, onOpenPlan }: Props) {
     content = <p className="design-note">Add the site's location in Setup to see the sun on each bed.</p>;
   } else if (!plan.metresPerPixel) {
     content = <p className="design-note">Set the scale on the plan to see the sun on each bed.</p>;
-  } else if (!rows || rows.length === 0) {
-    content = <p className="design-note">Draw beds or patios on the plan to see the sun on each one.</p>;
   } else {
+    const width = plan.canvasWidth ?? 1000;
+    const height = plan.canvasHeight ?? 700;
+    const mpp = plan.metresPerPixel;
     content = (
-      <section className="design-section">
-        <h2>Direct sun by area</h2>
-        <table className="design-table">
-          <thead>
-            <tr>
-              <th scope="col">Area</th>
-              <th scope="col">Type</th>
-              <th scope="col">Sun hours per day, March to October</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.id}>
-                <td>{row.label}</td>
-                <td>{row.kind === "bed" ? "Bed" : "Patio"}</td>
-                <td>{(Math.round(row.hours * 2) / 2).toFixed(1)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
+      <>
+        {rows && rows.length > 0 ? (
+          <section className="design-section">
+            <h2>Direct sun by area</h2>
+            <table className="design-table">
+              <thead>
+                <tr>
+                  <th scope="col">Area</th>
+                  <th scope="col">Type</th>
+                  <th scope="col">Sun hours per day, March to October</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.id}>
+                    <td>{row.label}</td>
+                    <td>{row.kind === "bed" ? "Bed" : "Patio"}</td>
+                    <td>{(Math.round(row.hours * 2) / 2).toFixed(1)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        ) : (
+          <p className="design-note">Draw beds or patios on the plan to see the sun on each one.</p>
+        )}
+
+        <section className="design-section">
+          <h2>Suggested beds and paths</h2>
+          <div className="design-controls">
+            <button type="button" onClick={suggest}>
+              Suggest beds and paths
+            </button>
+            {layout && layout.shapes.length > 0 && (
+              <>
+                <button type="button" onClick={() => void addToPlan()} disabled={adding}>
+                  {adding ? "Adding…" : "Add to plan"}
+                </button>
+                <button type="button" className="secondary" onClick={() => setLayout(null)} disabled={adding}>
+                  Discard
+                </button>
+              </>
+            )}
+          </div>
+          {suggestNote && <p className="design-note">{suggestNote}</p>}
+          {layout && (
+            <svg className="design-canvas" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Suggested beds and paths">
+              <rect width={width} height={height} fill="#f7f5ee" />
+              {plan.shapes.map((shape) =>
+                shape.kind === "tree" || shape.circle || shape.kind === "entrance" ? (
+                  <circle
+                    key={shape.id}
+                    cx={shape.points[0][0]}
+                    cy={shape.points[0][1]}
+                    r={shape.kind === "entrance" ? 1 / mpp : (shape.radiusM ?? 1.5) / mpp}
+                    fill="#cfd8c8"
+                    stroke="#6b7a68"
+                    strokeWidth={2}
+                  />
+                ) : shape.kind === "path" ? (
+                  <path
+                    key={shape.id}
+                    d={shapePath(shape.points, shape.smooth, false)}
+                    fill="none"
+                    stroke="#d8cbb0"
+                    strokeWidth={shape.widthM ? shape.widthM / mpp : 4}
+                    strokeLinecap="round"
+                  />
+                ) : (
+                  <path
+                    key={shape.id}
+                    d={shapePath(shape.points, shape.smooth, true)}
+                    fill={shape.kind === "boundary" ? "none" : "#e3ded0"}
+                    stroke={shape.kind === "boundary" ? "#3b4a3e" : "#8c8576"}
+                    strokeWidth={3}
+                  />
+                ),
+              )}
+              {layout.shapes.map((shape, i) =>
+                shape.kind === "path" ? (
+                  <path
+                    key={`s-${i}`}
+                    d={shapePath(shape.points, shape.smooth, false)}
+                    fill="none"
+                    stroke="#b99f6b"
+                    strokeWidth={(shape.widthM ?? 1.2) / mpp}
+                    strokeLinecap="round"
+                  />
+                ) : (
+                  <path
+                    key={`s-${i}`}
+                    d={shapePath(shape.points, shape.smooth, true)}
+                    fill="rgba(122, 165, 110, 0.45)"
+                    stroke="#4f6b4a"
+                    strokeWidth={2}
+                    strokeDasharray="6 4"
+                  />
+                ),
+              )}
+            </svg>
+          )}
+        </section>
+      </>
     );
   }
 
