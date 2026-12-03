@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { getPlan, getSite, type Brief, type Plan, type PlanShape, type Site } from "./api";
 import { shapePath } from "./PlanPage";
+import { areaSunHours } from "./sunHours";
 import { sunPosition, type SunPosition } from "./sun";
 import "./design.css";
 
@@ -157,6 +158,18 @@ export function SunPanel({ brief, onClose }: Props) {
     [site, date, hour],
   );
 
+  // Direct sun for each bed and patio, averaged over March to October.
+  const sunRows = useMemo(() => {
+    if (!site || !plan || site.latitude == null || site.longitude == null || !plan.metresPerPixel) return null;
+    return areaSunHours(
+      plan.shapes,
+      { latitude: site.latitude, longitude: site.longitude },
+      new Date().getFullYear(),
+      plan.northDeg ?? 0,
+      plan.metresPerPixel,
+    );
+  }, [site, plan]);
+
   let body: ReactNode;
   if (error) {
     body = <p role="alert">{error}</p>;
@@ -230,6 +243,29 @@ export function SunPanel({ brief, onClose }: Props) {
             )}
           </g>
         </svg>
+        {sunRows && sunRows.length > 0 && (
+          <section className="design-section">
+            <h2>Direct sun by area</h2>
+            <table className="design-table">
+              <thead>
+                <tr>
+                  <th scope="col">Area</th>
+                  <th scope="col">Type</th>
+                  <th scope="col">Sun hours per day, March to October</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sunRows.map((row) => (
+                  <tr key={row.id}>
+                    <td>{row.label}</td>
+                    <td>{row.kind === "bed" ? "Bed" : "Patio"}</td>
+                    <td>{(Math.round(row.hours * 2) / 2).toFixed(1)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
       </>
     );
   }

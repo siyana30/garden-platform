@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 import type { Brief, ProjectSummary } from "./api";
 import { BriefForm } from "./BriefForm";
-import { DesignPage } from "./DesignPage";
 import { OverviewPage } from "./OverviewPage";
 import { PlanPage } from "./PlanPage";
 import { ProjectsPage } from "./ProjectsPage";
@@ -95,9 +94,10 @@ export function ProjectFlow() {
         />
       )}
       {view.kind === "design" && (
-        <DesignPage
+        <PlanPage
+          mode="design"
           brief={view.brief}
-          onOpenSetup={() => setView({ kind: "overview", brief: view.brief })}
+          onBack={() => setView({ kind: "overview", brief: view.brief })}
           onOpenPlan={() => setView({ kind: "plan", brief: view.brief })}
         />
       )}

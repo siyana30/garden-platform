@@ -3,6 +3,7 @@ import {
   deleteSiteFile,
   getPlan,
   getSite,
+  getStyles,
   savePlanScale,
   savePlanShapes,
   siteFileUrl,
@@ -37,6 +38,7 @@ import {
 } from "./PlanIcons";
 import { PlanTopBar, type SaveState } from "./PlanTopBar";
 import { SunPanel } from "./SunPanel";
+import { suggestLayout, type Layout, type SuggestedShape } from "./layoutSuggestions";
 import "./plan.css";
 
 type Point = [number, number];
@@ -238,12 +240,19 @@ function fitView(containerW: number, containerH: number, w: number, h: number): 
 
 interface Props {
   brief: Brief;
+  // "plan" edits the traced shapes. "design" shows the suggested beds and paths on the same canvas.
+  mode?: "plan" | "design";
   onBack: () => void;
-  onComplete: () => void;
+  // Plan only: saves and moves on to the design step.
+  onComplete?: () => void;
+  // Design only: back to the plan.
+  onOpenPlan?: () => void;
 }
 
 // The plan, full screen: the base sketch with the boundary, buildings, trees and other shapes drawn on it.
-export function PlanPage({ brief, onBack, onComplete }: Props) {
+// In design mode the same canvas shows the suggested beds and paths, and the list and inspector show those instead.
+export function PlanPage({ brief, mode = "plan", onBack, onComplete, onOpenPlan }: Props) {
+  const designing = mode === "design";
   const [sunOpen, setSunOpen] = useState(false);
   const [site, setSite] = useState<Site | null>(null);
   const [loading, setLoading] = useState(true);
@@ -288,6 +297,12 @@ export function PlanPage({ brief, onBack, onComplete }: Props) {
   const [saveFailed, setSaveFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // Design mode: the chosen styles, the suggested layout, and which suggestion is selected.
+  const [styles, setStyles] = useState<string[]>([]);
+  const [layout, setLayout] = useState<Layout | null>(null);
+  const [selectedSuggestion, setSelectedSuggestion] = useState<number | null>(null);
+  const [suggestNote, setSuggestNote] = useState<string | null>(null);
+  const selectedSug: SuggestedShape | null = layout && selectedSuggestion !== null ? layout.shapes[selectedSuggestion] ?? null : null;
 
   const imageFiles = useMemo(() => site?.files.filter((f) => f.mimeType.startsWith("image/")) ?? [], [site]);
   const W = canvas?.w ?? DEFAULT_CANVAS.w;
@@ -338,6 +353,13 @@ export function PlanPage({ brief, onBack, onComplete }: Props) {
     image.onerror = () => setError("The sketch could not be loaded.");
     image.src = siteFileUrl(brief.id, baseFileId);
   }, [brief.id, baseFileId]);
+
+  // The chosen styles decide the suggested layout in design mode.
+  useEffect(() => {
+    getStyles(brief.id)
+      .then(setStyles)
+      .catch(() => setStyles([]));
+  }, [brief.id]);
 
   // Track the size of the map area, so the plan can be fitted to it.
   useEffect(() => {
@@ -397,7 +419,7 @@ export function PlanPage({ brief, onBack, onComplete }: Props) {
 
   // Trees and planting beds can be dragged to a new place. Other shapes stay where they are.
   function startMove(event: ReactPointerEvent<SVGGElement>, shape: PlanShape) {
-    if (event.button !== 0 || tool !== "select" || !isMovable(shape)) return;
+    if (event.button !== 0 || tool !== "select" || designing || !isMovable(shape)) return;
     event.stopPropagation(); // the map must not pan when a shape is dragged
     const startX = event.clientX;
     const startY = event.clientY;
@@ -540,6 +562,11 @@ export function PlanPage({ brief, onBack, onComplete }: Props) {
   function handleBackgroundClick(event: MouseEvent<HTMLDivElement>) {
     if (suppressClick.current) {
       suppressClick.current = false;
+      return;
+    }
+    if (designing) {
+      // In design mode the canvas only selects suggestions.
+      setSelectedSuggestion(null);
       return;
     }
     const point = toPlan(event.clientX, event.clientY);
@@ -837,12 +864,66 @@ export function PlanPage({ brief, onBack, onComplete }: Props) {
 
   // Saves the plan, then moves on to the design step.
   async function completePlan() {
-    if (await save()) onComplete();
+    if (await save()) onComplete?.();
   }
 
   // The sun view reads the saved plan, so changes are saved before it opens.
   async function showSun() {
     if (await save()) setSunOpen(true);
+  }
+
+  // Design mode: works out beds and paths for the empty part of the plot, named in order.
+  function suggest() {
+    if (metresPerPixel === null) {
+      setSuggestNote("Set the scale on the plan first.");
+      return;
+    }
+    const result = suggestLayout(shapes, styles, metresPerPixel);
+    if (!result) {
+      setLayout(null);
+      setSuggestNote(styles.length === 0 ? "Choose a style in Setup first." : "Trace the boundary on the plan first.");
+      return;
+    }
+    let beds = 0;
+    let paths = 0;
+    const named = result.shapes.map((s) => ({ ...s, label: s.kind === "bed" ? `Bed ${++beds}` : `Path ${++paths}` }));
+    setLayout({ ...result, shapes: named });
+    setSelectedSuggestion(null);
+    setSuggestNote(
+      named.length === 0
+        ? "No space is free for beds on this plot."
+        : result.hasEntrance
+          ? null
+          : "No entrance on the plan, so no paths are suggested.",
+    );
+  }
+
+  function discardSuggestions() {
+    setLayout(null);
+    setSelectedSuggestion(null);
+    setSuggestNote(null);
+  }
+
+  // Adds the suggestions to the traced shapes. The plan saves them with the next autosave.
+  function addSuggestions() {
+    if (!layout) return;
+    recordEdit();
+    const added: PlanShape[] = layout.shapes.map((s) => ({
+      id: newId(),
+      kind: s.kind,
+      label: s.label,
+      points: s.points,
+      radiusM: null,
+      smooth: s.smooth,
+      circle: false,
+      colour: null,
+      heightM: null,
+      light: null,
+      widthM: s.widthM,
+    }));
+    setShapes((current) => [...current, ...added]);
+    setShapesDirty(true);
+    discardSuggestions();
   }
 
   // Saves on its own shortly after a change. After a failed save it waits for the next change or a manual save.
@@ -890,6 +971,49 @@ export function PlanPage({ brief, onBack, onComplete }: Props) {
           <g transform={`translate(${view.tx} ${view.ty}) scale(${view.zoom})`}>
             {baseImage && baseUrl && <image href={baseUrl} x={0} y={0} width={W} height={H} />}
 
+            {designing &&
+              layout?.shapes.map((s, i) => {
+                const isSel = selectedSuggestion === i;
+                const pick = {
+                  style: { cursor: "pointer" },
+                  onClick: (e: MouseEvent<SVGGElement>) => {
+                    e.stopPropagation();
+                    setSelectedSuggestion(i);
+                  },
+                };
+                if (s.kind === "path") {
+                  return (
+                    <g key={`sug-${i}`} {...pick}>
+                      <path d={shapePath(s.points, s.smooth, false)} fill="none" stroke="transparent" strokeWidth={12 * k} pointerEvents="stroke" />
+                      <path
+                        d={shapePath(s.points, s.smooth, false)}
+                        fill="none"
+                        stroke={isSel ? "#2f6b3a" : FILL.path}
+                        strokeWidth={metresPerPixel !== null && s.widthM ? s.widthM / metresPerPixel : 4 * k}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        pointerEvents="none"
+                      />
+                    </g>
+                  );
+                }
+                const c = centre(s.points);
+                return (
+                  <g key={`sug-${i}`} {...pick}>
+                    <path
+                      d={shapePath(s.points, s.smooth, true)}
+                      fill={isSel ? "rgba(47, 107, 58, 0.45)" : "rgba(122, 165, 110, 0.4)"}
+                      stroke={isSel ? "#2f6b3a" : "#4f6b4a"}
+                      strokeWidth={2 * k}
+                      strokeDasharray={`${6 * k} ${4 * k}`}
+                    />
+                    <text x={c[0]} y={c[1]} fontSize={labelSize} textAnchor="middle" className="plan-label" pointerEvents="none">
+                      {s.label}
+                    </text>
+                  </g>
+                );
+              })}
+
             {shapes.map((shape) => {
               const c = centre(shape.points);
               const isSelected = shape.id === selectedId;
@@ -900,13 +1024,13 @@ export function PlanPage({ brief, onBack, onComplete }: Props) {
                   key={shape.id}
                   onPointerDown={(e) => startMove(e, shape)}
                   onDoubleClick={(e) => {
-                    if (tool !== "select" || isRound(shape) || isEntrance(shape)) return;
+                    if (tool !== "select" || designing || isRound(shape) || isEntrance(shape)) return;
                     e.stopPropagation();
                     setEditingId(shape.id);
                     setSelectedId(shape.id);
                   }}
                   onClick={(e) => {
-                    if (tool !== "select") return; // while drawing, the click adds a corner on the map
+                    if (tool !== "select" || designing) return; // while drawing, the click adds a corner on the map
                     e.stopPropagation();
                     if (suppressClick.current) {
                       suppressClick.current = false; // the press was a move, not a click
@@ -1053,10 +1177,13 @@ export function PlanPage({ brief, onBack, onComplete }: Props) {
         onSave={() => void save()}
         onUndo={undo}
         onOpenSetup={() => void openSetup()}
-        onComplete={() => void completePlan()}
-        onShowSun={() => void showSun()}
-        current={2}
+        onComplete={designing ? undefined : () => void completePlan()}
+        onOpenPlan={designing && onOpenPlan ? onOpenPlan : undefined}
+        current={designing ? 3 : 2}
       >
+        <button type="button" className="plan-icon" aria-label="Sun and shadow" title="Sun and shadow" onClick={() => void showSun()}>
+          <SunIcon />
+        </button>
         <button
           type="button"
           className="plan-icon"
@@ -1080,6 +1207,7 @@ export function PlanPage({ brief, onBack, onComplete }: Props) {
       </PlanTopBar>
       {sunOpen && <SunPanel brief={brief} onClose={() => setSunOpen(false)} />}
 
+      {!designing && (
       <aside className={`plan-list card ${listOpen ? "open" : "closed"}`} aria-label="Traced items">
         <button
           type="button"
@@ -1154,6 +1282,57 @@ export function PlanPage({ brief, onBack, onComplete }: Props) {
           </ul>
         )}
       </aside>
+      )}
+
+      {designing && (
+        <aside className={`plan-list card ${listOpen ? "open" : "closed"}`} aria-label="Suggested beds and paths">
+          <button type="button" className="plan-list-toggle" aria-expanded={listOpen} onClick={() => setListOpen(!listOpen)}>
+            <span>Suggested beds and paths{layout ? ` (${layout.shapes.length})` : ""}</span>
+            <span aria-hidden="true">{listOpen ? "▾" : "▸"}</span>
+          </button>
+          {listOpen && (
+            <>
+              <div className="plan-row">
+                <button type="button" onClick={suggest}>
+                  Suggest
+                </button>
+                {layout && layout.shapes.length > 0 && (
+                  <>
+                    <button type="button" onClick={addSuggestions}>
+                      Add to plan
+                    </button>
+                    <button type="button" className="secondary" onClick={discardSuggestions}>
+                      Discard
+                    </button>
+                  </>
+                )}
+              </div>
+              {suggestNote && <p className="small muted">{suggestNote}</p>}
+              {layout && (
+                <ul className="plan-list-rows">
+                  {layout.shapes.map((s, i) => (
+                    <li
+                      key={`row-${i}`}
+                      className={`plan-row-item ${selectedSuggestion === i ? "selected" : ""}`}
+                      style={{ background: `${s.kind === "bed" ? FILL.bed : FILL.path}8c` }}
+                    >
+                      <button
+                        type="button"
+                        className="plan-list-pick"
+                        aria-pressed={selectedSuggestion === i}
+                        onClick={() => setSelectedSuggestion(i)}
+                      >
+                        {s.label}
+                      </button>
+                      <span className="plan-list-kind">{s.kind === "bed" ? "Bed" : "Path"}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </aside>
+      )}
 
       {compassOpen && (
         <div className="plan-compass-pop card">
@@ -1177,6 +1356,7 @@ export function PlanPage({ brief, onBack, onComplete }: Props) {
         </p>
       )}
 
+      {(!designing || selectedSug) && (
       <aside className="plan-inspector card">
         {tool === "scale" && (
           <>
@@ -1328,7 +1508,7 @@ export function PlanPage({ brief, onBack, onComplete }: Props) {
           </>
         )}
 
-        {!drawing && tool === "select" && !selected && (
+        {!drawing && tool === "select" && !selected && !designing && (
           <>
             <h3>Base sketch</h3>
             {message && <p className="small muted" role="status">{message}</p>}
@@ -1377,8 +1557,24 @@ export function PlanPage({ brief, onBack, onComplete }: Props) {
 
           </>
         )}
+        {designing && selectedSug && (
+          <>
+            <h3>{selectedSug.label}</h3>
+            {metresPerPixel === null ? (
+              <p className="small muted">Set the scale on the plan to see the size.</p>
+            ) : (
+              sizeLines(selectedSug, metresPerPixel).map((line) => (
+                <p key={line} className="small">
+                  {line}
+                </p>
+              ))
+            )}
+          </>
+        )}
       </aside>
+      )}
 
+      {!designing && (
       <nav className="plan-toolbar" aria-label="Plan tools">
         <ToolButton active={tool === "select"} label="Select and move (V)" onClick={() => chooseTool("select")}>
           <HandIcon />
@@ -1402,7 +1598,37 @@ export function PlanPage({ brief, onBack, onComplete }: Props) {
           <CircleIcon />
         </ToolButton>
       </nav>
+      )}
     </section>
+  );
+}
+
+// The size of a suggested bed or path, in metres, as lines of text.
+function sizeLines(shape: SuggestedShape, metresPerPixel: number): string[] {
+  if (shape.kind === "path") {
+    return [
+      `Length ${(polylineLength(shape.points) * metresPerPixel).toFixed(1)} m`,
+      `Width ${(shape.widthM ?? 0).toFixed(1)} m`,
+    ];
+  }
+  const xs = shape.points.map((p) => p[0]);
+  const ys = shape.points.map((p) => p[1]);
+  const width = (Math.max(...xs) - Math.min(...xs)) * metresPerPixel;
+  const height = (Math.max(...ys) - Math.min(...ys)) * metresPerPixel;
+  const area = polygonArea(outlineOf(shape.points, shape.smooth)) * metresPerPixel ** 2;
+  return [`${width.toFixed(1)} m × ${height.toFixed(1)} m`, `Area ${area.toFixed(1)} m²`];
+}
+
+// The sun icon: opens the sun and shadow view.
+function SunIcon() {
+  const rays = [0, 45, 90, 135, 180, 225, 270, 315];
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="4.5" fill="#f2b233" stroke="currentColor" strokeWidth="1.5" />
+      {rays.map((angle) => (
+        <line key={angle} x1="12" y1="2.5" x2="12" y2="5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" transform={`rotate(${angle} 12 12)`} />
+      ))}
+    </svg>
   );
 }
 

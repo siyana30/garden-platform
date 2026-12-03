@@ -33,8 +33,7 @@ interface Props {
   onOpenPlan?: () => void;
   // Only the plan has this: it saves and moves on to the design step.
   onComplete?: () => void;
-  onShowSun: () => void;
-  // Zoom and north controls on the right, for the plan.
+  // Zoom, north and sun controls on the right.
   children?: ReactNode;
 }
 
@@ -49,7 +48,6 @@ export function PlanTopBar({
   onOpenSetup,
   onOpenPlan,
   onComplete,
-  onShowSun,
   children,
 }: Props) {
   return (
@@ -77,9 +75,6 @@ export function PlanTopBar({
             Complete, go to design
           </button>
         )}
-        <button type="button" className="secondary" onClick={onShowSun}>
-          Sun and shadow
-        </button>
       </div>
 
       <nav className="plan-steps" aria-label="Steps">
