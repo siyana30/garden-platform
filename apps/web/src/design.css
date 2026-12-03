@@ -1,0 +1,55 @@
+.design-page {
+  padding: 1.5rem;
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+.design-header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.design-header h1 {
+  font-size: 1.3rem;
+  margin: 0;
+}
+
+.design-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.design-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 280px;
+}
+
+.design-time input[type="range"] {
+  flex: 1;
+}
+
+.design-readout {
+  margin: 0.25rem 0 0.5rem;
+  color: #3b4a3e;
+}
+
+.design-note {
+  margin: 0.25rem 0;
+  color: #5b6a5e;
+  font-size: 0.9rem;
+}
+
+.design-canvas {
+  width: 100%;
+  height: auto;
+  border: 1px solid #d8d3c4;
+  border-radius: 6px;
+  background: #f7f5ee;
+}

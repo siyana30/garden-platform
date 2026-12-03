@@ -28,11 +28,22 @@ interface Props {
   onSave: () => void;
   onUndo: () => void;
   onOpenSetup: () => void;
+  onComplete: () => void;
   // The zoom and north controls, on the right.
   children: ReactNode;
 }
 
-export function PlanTopBar({ title, saveState, canSave, canUndo, onSave, onUndo, onOpenSetup, children }: Props) {
+export function PlanTopBar({
+  title,
+  saveState,
+  canSave,
+  canUndo,
+  onSave,
+  onUndo,
+  onOpenSetup,
+  onComplete,
+  children,
+}: Props) {
   return (
     <header className="plan-topbar">
       <div className="plan-topbar-start">
@@ -48,6 +59,9 @@ export function PlanTopBar({ title, saveState, canSave, canUndo, onSave, onUndo,
         </span>
         <button type="button" className="plan-icon" onClick={onUndo} disabled={!canUndo} aria-label="Undo" title="Undo (Ctrl+Z)">
           <UndoIcon />
+        </button>
+        <button type="button" onClick={onComplete} disabled={saveState === "saving"}>
+          Complete, go to design
         </button>
       </div>
 

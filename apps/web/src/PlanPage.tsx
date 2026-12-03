@@ -194,7 +194,7 @@ function curveSegments(points: Point[], closed: boolean): [Point, Point, Point, 
 }
 
 // The SVG path for a shape: straight edges, or smooth curves through the points.
-function shapePath(points: Point[], smooth: boolean, closed: boolean): string {
+export function shapePath(points: Point[], smooth: boolean, closed: boolean): string {
   if (!smooth) {
     return `M ${points.map((p) => p.join(" ")).join(" L ")}${closed ? " Z" : ""}`;
   }
@@ -238,10 +238,11 @@ function fitView(containerW: number, containerH: number, w: number, h: number): 
 interface Props {
   brief: Brief;
   onBack: () => void;
+  onComplete: () => void;
 }
 
 // The plan, full screen: the base sketch with the boundary, buildings, trees and other shapes drawn on it.
-export function PlanPage({ brief, onBack }: Props) {
+export function PlanPage({ brief, onBack, onComplete }: Props) {
   const [site, setSite] = useState<Site | null>(null);
   const [loading, setLoading] = useState(true);
   const [baseFileId, setBaseFileId] = useState<string | null>(null);
@@ -832,6 +833,11 @@ export function PlanPage({ brief, onBack }: Props) {
     if (await save()) onBack();
   }
 
+  // Saves the plan, then moves on to the design step.
+  async function completePlan() {
+    if (await save()) onComplete();
+  }
+
   // Saves on its own shortly after a change. After a failed save it waits for the next change or a manual save.
   useEffect(() => {
     if (!unsaved || saving || loading || saveFailed) return;
@@ -1040,6 +1046,7 @@ export function PlanPage({ brief, onBack }: Props) {
         onSave={() => void save()}
         onUndo={undo}
         onOpenSetup={() => void openSetup()}
+        onComplete={() => void completePlan()}
       >
         <button
           type="button"
