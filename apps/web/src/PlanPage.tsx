@@ -36,6 +36,7 @@ import {
   UndoIcon,
 } from "./PlanIcons";
 import { PlanTopBar, type SaveState } from "./PlanTopBar";
+import { SunPanel } from "./SunPanel";
 import "./plan.css";
 
 type Point = [number, number];
@@ -82,7 +83,7 @@ const FILL: Record<PlanShapeKind, string> = {
 };
 
 // Obstacles that can cast shadows get a height and a light setting.
-const HEIGHT_KINDS: PlanShapeKind[] = ["boundary", "building", "garage", "tree", "other"];
+const HEIGHT_KINDS: PlanShapeKind[] = ["boundary", "building", "patio", "garage", "tree", "other"];
 const LIGHTS: { key: PlanLight; label: string }[] = [
   { key: "solid", label: "Solid" },
   { key: "open", label: "Open" },
@@ -243,6 +244,7 @@ interface Props {
 
 // The plan, full screen: the base sketch with the boundary, buildings, trees and other shapes drawn on it.
 export function PlanPage({ brief, onBack, onComplete }: Props) {
+  const [sunOpen, setSunOpen] = useState(false);
   const [site, setSite] = useState<Site | null>(null);
   const [loading, setLoading] = useState(true);
   const [baseFileId, setBaseFileId] = useState<string | null>(null);
@@ -838,6 +840,11 @@ export function PlanPage({ brief, onBack, onComplete }: Props) {
     if (await save()) onComplete();
   }
 
+  // The sun view reads the saved plan, so changes are saved before it opens.
+  async function showSun() {
+    if (await save()) setSunOpen(true);
+  }
+
   // Saves on its own shortly after a change. After a failed save it waits for the next change or a manual save.
   useEffect(() => {
     if (!unsaved || saving || loading || saveFailed) return;
@@ -1047,6 +1054,8 @@ export function PlanPage({ brief, onBack, onComplete }: Props) {
         onUndo={undo}
         onOpenSetup={() => void openSetup()}
         onComplete={() => void completePlan()}
+        onShowSun={() => void showSun()}
+        current={2}
       >
         <button
           type="button"
@@ -1069,6 +1078,7 @@ export function PlanPage({ brief, onBack, onComplete }: Props) {
           Fit
         </button>
       </PlanTopBar>
+      {sunOpen && <SunPanel brief={brief} onClose={() => setSunOpen(false)} />}
 
       <aside className={`plan-list card ${listOpen ? "open" : "closed"}`} aria-label="Traced items">
         <button

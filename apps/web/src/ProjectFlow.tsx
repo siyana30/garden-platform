@@ -95,7 +95,11 @@ export function ProjectFlow() {
         />
       )}
       {view.kind === "design" && (
-        <DesignPage brief={view.brief} onBack={() => setView({ kind: "plan", brief: view.brief })} />
+        <DesignPage
+          brief={view.brief}
+          onOpenSetup={() => setView({ kind: "overview", brief: view.brief })}
+          onOpenPlan={() => setView({ kind: "plan", brief: view.brief })}
+        />
       )}
     </>
   );
