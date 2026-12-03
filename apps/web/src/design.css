@@ -67,6 +67,23 @@
   font-size: 0.9rem;
 }
 
+.design-section h2 {
+  font-size: 1.1rem;
+  margin: 0 0 0.75rem;
+}
+
+.design-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.design-table th,
+.design-table td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid #e3ded0;
+  text-align: left;
+}
+
 .design-canvas {
   width: 100%;
   height: auto;
