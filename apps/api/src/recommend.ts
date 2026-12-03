@@ -227,9 +227,12 @@ export function recommendStyles(
       -2,
       2,
     );
-    // The site counts for 70% of the score and the lifestyle tags for 30%.
-    const combined = 0.7 * base + 0.3 * ((adjustment + 2) / 4);
-    let leaves = clamp(Math.round(1 + combined * 5), 1, 6);
+    // The site and the lifestyle tags count equally when tags are chosen. With no tags, the site decides alone.
+    const tagScore = (adjustment + 2) / 4;
+    const combined = lifestyleTags.length > 0 ? 0.5 * base + 0.5 * tagScore : base;
+    // Stretch the middle of the scale so the scores spread across 1 to 6 instead of bunching at 5.
+    const stretched = clamp01((combined - 0.45) / 0.45);
+    let leaves = clamp(Math.round(1 + stretched * 5), 1, 6);
 
     // Hard limits: a dry-season style on a very wet site, or a cold-sensitive style in a very cold place.
     if (wetIndex !== null && profile.wet <= -0.8 && wetIndex > 0.5) leaves = Math.min(leaves, 3);
