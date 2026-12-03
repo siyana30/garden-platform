@@ -7,7 +7,7 @@ type Point = [number, number];
 export type LayoutStyle = "straight" | "organic";
 
 export interface SuggestedShape {
-  kind: "bed" | "path";
+  kind: "bed" | "path" | "lawn";
   label: string;
   points: Point[];
   smooth: boolean;
@@ -51,6 +51,49 @@ interface Context {
   mpp: number;
   boundary: Point[];
   obstacles: Obstacle[];
+}
+
+// How well each style suits a lawn: positive for formal and open styles, negative for meadow and dry ones.
+const LAWN_STYLE_SCORE: Record<string, number> = {
+  "English Country Garden": 2,
+  "English Landscape Parkland": 2,
+  "Formal / Symmetrical Garden": 2,
+  "Modern / Contemporary Garden": 2,
+  "Italian Renaissance / Villa Garden": 2,
+  "Cottage Garden": 1,
+  "Nordic / Scandinavian Garden": 1,
+  "Sensory / Therapeutic Garden": 1,
+  "Japanese Garden": -1,
+  "Woodland / Forest Garden": -1,
+  "Permaculture / Edible Forest Garden": -1,
+  "Coastal / Salt-Tolerant Garden": -1,
+  "Alpine Garden": -1,
+  "Naturalistic / Prairie / Meadow Garden": -2,
+  "Wildlife / Pollinator Garden": -2,
+  "Rewilding / Low-Intervention Garden": -2,
+  "Xeriscape / Gravel / Rockery Garden": -2,
+  "Mediterranean Garden": -2,
+  "Desert / Succulents & Cacti Garden": -2,
+  "Zen / Dry Landscape (Karesansui)": -2,
+};
+
+// Lifestyle tags that want grass to play, sit or walk on, and the one that wants less upkeep.
+const LAWN_TAG_SCORE: Record<string, number> = {
+  Children: 1,
+  Pets: 1,
+  Entertainment: 1,
+  "Multi-generational access": 1,
+  "Relax and chill": 1,
+  "Workout and movement": 1,
+  "Low maintenance": -2,
+};
+const LAWN_THRESHOLD = 2;
+
+export function lawnWanted(styles: string[], tags: string[]): boolean {
+  if (styles.length === 0) return false;
+  const style = LAWN_STYLE_SCORE[styles[0]] ?? 0;
+  const tagTotal = tags.reduce((sum, tag) => sum + (LAWN_TAG_SCORE[tag] ?? 0), 0);
+  return style + tagTotal >= LAWN_THRESHOLD;
 }
 
 // The style decides the layout: the first style chosen for the project.
@@ -185,7 +228,7 @@ function centroidOf(points: Point[]): Point {
   return [points.reduce((s, p) => s + p[0], 0) / n, points.reduce((s, p) => s + p[1], 0) / n];
 }
 
-export function suggestLayout(shapes: PlanShape[], styles: string[], mpp: number): Layout | null {
+export function suggestLayout(shapes: PlanShape[], styles: string[], mpp: number, tags: string[] = []): Layout | null {
   const style = layoutStyleFor(styles);
   const boundaryShape = shapes.find((s) => s.kind === "boundary");
   if (!style || !boundaryShape || boundaryShape.points.length < 3) return null;
@@ -245,7 +288,10 @@ export function suggestLayout(shapes: PlanShape[], styles: string[], mpp: number
     const bedRadius = ORGANIC_BED_RADIUS_M / mpp;
     // Far enough from the path's edge to keep the clearance, plus a little room.
     const offset = pathHalf + bedRadius * 1.15 + CLEAR_M / mpp + 0.4 / mpp;
-    for (const route of pathLines) {
+    // Paths already on the plan count too: beds go on both sides of them, as well as of the new paths.
+    const existingPaths = shapes.filter((s) => s.kind === "path").map((s) => s.points);
+    const anchors = [...pathLines, ...existingPaths];
+    for (const route of anchors) {
       // Walk along each path and try a bed on each side.
       for (let i = 0; i < route.length - 1; i++) {
         const steps = Math.max(1, Math.round(dist(route[i], route[i + 1]) / (1.5 / mpp)));
@@ -259,7 +305,7 @@ export function suggestLayout(shapes: PlanShape[], styles: string[], mpp: number
         }
       }
     }
-    if (pathLines.length === 0) {
+    if (anchors.length === 0) {
       for (const ring of [3, 5, 7, 9]) {
         for (let k = 0; k < 8; k++) {
           const theta = (k / 8) * 2 * Math.PI;
@@ -323,5 +369,65 @@ export function suggestLayout(shapes: PlanShape[], styles: string[], mpp: number
     obstacles.push({ type: "round", centre: c.centre, radius: c.radius + gap });
   }
 
+  if (lawnWanted(styles, tags)) {
+    const lawn = suggestLawn(ctx, style);
+    if (lawn) suggested.push(lawn);
+  }
+
   return { style, shapes: suggested, hasEntrance: entrances.length > 0 };
+}
+
+// The largest free space left after beds and paths becomes the lawn. It is kept clear of everything around it.
+function suggestLawn(ctx: Context, style: LayoutStyle): SuggestedShape | null {
+  const { mpp, boundary, obstacles } = ctx;
+  const xs = boundary.map((p) => p[0]);
+  const ys = boundary.map((p) => p[1]);
+  const step = 0.5 / mpp;
+  let best: Point | null = null;
+  let bestClear = 0;
+  for (let x = Math.min(...xs); x <= Math.max(...xs); x += step) {
+    for (let y = Math.min(...ys); y <= Math.max(...ys); y += step) {
+      const p: Point = [x, y];
+      if (!pointInPolygon(p, boundary)) continue;
+      const clear = clearanceAt(p, ctx);
+      if (clear > bestClear) {
+        bestClear = clear;
+        best = p;
+      }
+    }
+  }
+  if (!best || bestClear < 2.5 / mpp) return null;
+
+  // Leave room for the wobble of the curved edge, so the lawn stays clear of everything.
+  const radius = Math.min(bestClear * 0.8, 10 / mpp);
+  if (style === "straight") {
+    const h = radius * 0.7;
+    const [x, y] = best;
+    return {
+      kind: "lawn",
+      label: "Lawn",
+      points: [
+        [x - h, y - h],
+        [x + h, y - h],
+        [x + h, y + h],
+        [x - h, y + h],
+      ],
+      smooth: false,
+      widthM: null,
+    };
+  }
+  return { kind: "lawn", label: "Lawn", points: blobPoints(best, radius * 0.85, 0), smooth: true, widthM: null };
+}
+
+// How far a point is from the nearest boundary or obstacle, less the clearance kept from each.
+function clearanceAt(p: Point, ctx: Context): number {
+  let best = distToLine(p, ctx.boundary, true) - MARGIN_M / ctx.mpp;
+  for (const o of ctx.obstacles) {
+    let d: number;
+    if (o.type === "round") d = dist(p, o.centre) - o.radius;
+    else if (o.type === "line") d = distToLine(p, o.points, false) - o.radius;
+    else d = pointInPolygon(p, o.points) ? -Infinity : distToLine(p, o.points, true);
+    best = Math.min(best, d - CLEAR_M / ctx.mpp);
+  }
+  return best;
 }

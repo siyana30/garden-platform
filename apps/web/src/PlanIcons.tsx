@@ -31,6 +31,10 @@ export const PatioIcon = () => (
   <svg {...base} aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="1" /><path d="M3 9h18M3 15h18M9 3v18M15 3v18" /></svg>
 );
 
+export const LawnIcon = () => (
+  <svg {...base} aria-hidden="true"><path d="M3 20h18" /><path d="M6 20c0-4-1-6-3-8M9 20c0-5 1-8 0-12M12 20c0-6 2-9 4-13M15 20c0-4 1-7 4-9M18 20c0-3 0-5 2-6" /></svg>
+);
+
 export const GarageIcon = () => (
   <svg {...base} aria-hidden="true"><path d="M3 10 12 4l9 6v10H3z" /><path d="M7 20v-6h10v6M7 17h10" /></svg>
 );

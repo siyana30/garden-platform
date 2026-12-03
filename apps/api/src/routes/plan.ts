@@ -3,9 +3,10 @@ import { requireDesigner } from "../auth.js";
 import { pool } from "../db.js";
 import { ownsBrief } from "./sites.js";
 
-const KINDS = ["boundary", "building", "patio", "garage", "tree", "bed", "other", "path", "entrance"] as const;
+const KINDS = ["boundary", "building", "patio", "garage", "tree", "bed", "other", "path", "entrance", "lawn"] as const;
 const COLOURS = ["green", "blue", "red", "yellow", "purple"] as const;
 const LIGHTS = ["solid", "open", "canopy"] as const;
+const TEXTURES = ["none", "grass", "brick", "stone", "gravel"] as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_SHAPES = 200;
 const MAX_POINTS = 1000;
@@ -32,6 +33,7 @@ interface ShapeRow {
   height_m: number | null;
   light: string | null;
   width_m: number | null;
+  texture: string;
 }
 
 interface SiteScaleRow {
@@ -60,7 +62,7 @@ async function loadPlan(briefId: string) {
     [briefId],
   );
   const { rows: shapes } = await pool.query<ShapeRow>(
-    "SELECT id, kind, label, points, radius_m, smooth, circle, colour, height_m, light, width_m FROM plan_shapes WHERE brief_id = $1 ORDER BY position",
+    "SELECT id, kind, label, points, radius_m, smooth, circle, colour, height_m, light, width_m, texture FROM plan_shapes WHERE brief_id = $1 ORDER BY position",
     [briefId],
   );
   return {
@@ -81,6 +83,7 @@ async function loadPlan(briefId: string) {
       heightM: s.height_m,
       light: s.light,
       widthM: s.width_m,
+      texture: s.texture,
     })),
   };
 }
@@ -196,6 +199,10 @@ planRouter.put(
       if (light !== null && !LIGHTS.includes(light as (typeof LIGHTS)[number])) {
         problems.push(`Shape ${index + 1} has an unknown light setting.`);
       }
+      const texture = shape.texture === null || shape.texture === undefined ? "none" : String(shape.texture);
+      if (!TEXTURES.includes(texture as (typeof TEXTURES)[number])) {
+        problems.push(`Shape ${index + 1} has an unknown texture.`);
+      }
       const radius = shape.radiusM === null || shape.radiusM === undefined ? null : Number(shape.radiusM);
       if (isRound && (radius === null || !Number.isFinite(radius) || radius <= 0 || radius > 100)) {
         problems.push(`Shape ${index + 1} needs a size between 0 and 100 m.`);
@@ -230,6 +237,7 @@ planRouter.put(
         height: isEntrance ? null : heightM,
         light,
         width: isPath ? widthM : null,
+        texture,
       };
     });
     if (boundaries > 1) problems.push("A plan has one boundary.");
@@ -244,7 +252,7 @@ planRouter.put(
       await client.query("DELETE FROM plan_shapes WHERE brief_id = $1", [res.locals.briefId]);
       for (const [position, shape] of shapes.entries()) {
         await client.query(
-          "INSERT INTO plan_shapes (brief_id, kind, label, points, position, radius_m, smooth, circle, colour, height_m, light, width_m) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+          "INSERT INTO plan_shapes (brief_id, kind, label, points, position, radius_m, smooth, circle, colour, height_m, light, width_m, texture) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
           [
             res.locals.briefId,
             shape.kind,
@@ -258,6 +266,7 @@ planRouter.put(
             shape.height,
             shape.light,
             shape.width,
+            shape.texture,
           ],
         );
       }

@@ -13,6 +13,7 @@ import {
   type PlanLight,
   type PlanShape,
   type PlanShapeKind,
+  type PlanTexture,
   type Site,
 } from "./api";
 import { displayName } from "./constants";
@@ -25,6 +26,7 @@ import {
   FenceIcon,
   GarageIcon,
   HandIcon,
+  LawnIcon,
   HouseIcon,
   MinusIcon,
   OtherIcon,
@@ -60,6 +62,7 @@ const KIND_LABELS: Record<PlanShapeKind, string> = {
   other: "Other",
   path: "Path",
   entrance: "Entrance",
+  lawn: "Lawn",
 };
 
 const AREA_TOOLS: { tool: AreaKind; icon: ComponentType }[] = [
@@ -69,6 +72,7 @@ const AREA_TOOLS: { tool: AreaKind; icon: ComponentType }[] = [
   { tool: "garage", icon: GarageIcon },
   { tool: "bed", icon: BedIcon },
   { tool: "path", icon: PathIcon },
+  { tool: "lawn", icon: LawnIcon },
   { tool: "other", icon: OtherIcon },
 ];
 
@@ -82,6 +86,7 @@ const FILL: Record<PlanShapeKind, string> = {
   other: "#d7dbe3",
   path: "#c9b58a",
   entrance: "#ffffff",
+  lawn: "#b8dc9c",
 };
 
 // Obstacles that can cast shadows get a height and a light setting.
@@ -106,6 +111,9 @@ const COLOURS: { key: PlanColour; label: string; fill: string }[] = [
   { key: "purple", label: "Purple", fill: "#c7b3dc" },
 ];
 const COLOUR_FILL = Object.fromEntries(COLOURS.map((c) => [c.key, c.fill])) as Record<PlanColour, string>;
+
+// A lawn or path with a texture is filled with its pattern; otherwise with its plain colour.
+const fillOf = (shape: PlanShape): string => (shape.texture !== "none" ? `url(#plan-texture-${shape.texture})` : shapeFill(shape));
 
 // The fill of a shape on the canvas: its chosen colour, or the default for its kind.
 const shapeFill = (shape: PlanShape): string => {
@@ -528,6 +536,7 @@ export function PlanPage({ brief, mode = "plan", onBack, onComplete, onOpenPlan 
       circle,
       colour: circle ? drawColour : null,
       heightM: null,
+      texture: "none",
       light: null,
       widthM: null,
     };
@@ -549,6 +558,7 @@ export function PlanPage({ brief, mode = "plan", onBack, onComplete, onOpenPlan 
       circle: false,
       colour: null,
       heightM: null,
+      texture: "none",
       light: null,
       widthM: null,
     };
@@ -643,6 +653,7 @@ export function PlanPage({ brief, mode = "plan", onBack, onComplete, onOpenPlan 
       circle: false,
       colour: kind === "other" ? drawColour : null,
       heightM: null,
+      texture: kind === "lawn" ? "grass" : "none",
       light: null,
       widthM: kind === "path" ? width : null,
     };
@@ -830,7 +841,7 @@ export function PlanPage({ brief, mode = "plan", onBack, onComplete, onOpenPlan 
       if (shapesDirty) {
         await savePlanShapes(
           brief.id,
-          shapes.map(({ kind, label, points, radiusM, smooth, circle, colour, heightM, light, widthM }) => ({
+          shapes.map(({ kind, label, points, radiusM, smooth, circle, colour, heightM, light, widthM, texture }) => ({
             kind,
             label,
             points,
@@ -841,6 +852,7 @@ export function PlanPage({ brief, mode = "plan", onBack, onComplete, onOpenPlan 
             heightM,
             light,
             widthM,
+            texture,
           })),
         );
       }
@@ -878,7 +890,7 @@ export function PlanPage({ brief, mode = "plan", onBack, onComplete, onOpenPlan 
       setSuggestNote("Set the scale on the plan first.");
       return;
     }
-    const result = suggestLayout(shapes, styles, metresPerPixel);
+    const result = suggestLayout(shapes, styles, metresPerPixel, brief.lifestyleTags);
     if (!result) {
       setLayout(null);
       setSuggestNote(styles.length === 0 ? "Choose a style in Setup first." : "Trace the boundary on the plan first.");
@@ -886,7 +898,10 @@ export function PlanPage({ brief, mode = "plan", onBack, onComplete, onOpenPlan 
     }
     let beds = 0;
     let paths = 0;
-    const named = result.shapes.map((s) => ({ ...s, label: s.kind === "bed" ? `Bed ${++beds}` : `Path ${++paths}` }));
+    const named = result.shapes.map((s) => ({
+      ...s,
+      label: s.kind === "bed" ? `Bed ${++beds}` : s.kind === "path" ? `Path ${++paths}` : "Lawn",
+    }));
     setLayout({ ...result, shapes: named });
     setSelectedSuggestion(null);
     setSuggestNote(
@@ -918,6 +933,7 @@ export function PlanPage({ brief, mode = "plan", onBack, onComplete, onOpenPlan 
       circle: false,
       colour: null,
       heightM: null,
+      texture: s.kind === "lawn" ? "grass" : s.kind === "path" ? "gravel" : "none",
       light: null,
       widthM: s.widthM,
     }));
@@ -968,6 +984,7 @@ export function PlanPage({ brief, mode = "plan", onBack, onComplete, onOpenPlan 
         onClick={handleBackgroundClick}
       >
         <svg className="plan-svg" width="100%" height="100%" role="img" aria-label="Site plan">
+          <TextureDefs mpp={metresPerPixel} />
           <g transform={`translate(${view.tx} ${view.ty}) scale(${view.zoom})`}>
             {baseImage && baseUrl && <image href={baseUrl} x={0} y={0} width={W} height={H} />}
 
@@ -1063,7 +1080,7 @@ export function PlanPage({ brief, mode = "plan", onBack, onComplete, onOpenPlan 
                       <path
                         d={shapePath(shape.points, shape.smooth, false)}
                         fill="none"
-                        stroke={isSelected ? "#2f6b3a" : FILL.path}
+                        stroke={isSelected ? "#2f6b3a" : shape.texture !== "none" ? fillOf(shape) : FILL.path}
                         strokeWidth={metresPerPixel !== null && shape.widthM ? shape.widthM / metresPerPixel : 4 * k}
                         strokeLinecap="round"
                         strokeLinejoin="round"
@@ -1080,7 +1097,7 @@ export function PlanPage({ brief, mode = "plan", onBack, onComplete, onOpenPlan 
                         cx={shape.points[0][0]}
                         cy={shape.points[0][1]}
                         r={metresPerPixel !== null && shape.radiusM ? shape.radiusM / metresPerPixel : 4 * k}
-                        fill={shapeFill(shape)}
+                        fill={fillOf(shape)}
                         fillOpacity={0.5}
                         stroke={selectStroke}
                         strokeWidth={strokeW}
@@ -1096,7 +1113,7 @@ export function PlanPage({ brief, mode = "plan", onBack, onComplete, onOpenPlan 
                     <>
                       <path
                         d={shapePath(shape.points, shape.smooth, true)}
-                        fill={shapeFill(shape)}
+                        fill={fillOf(shape)}
                         fillOpacity={shape.kind === "boundary" ? 0 : 0.55}
                         stroke={selectStroke}
                         strokeWidth={strokeW}
@@ -1314,7 +1331,7 @@ export function PlanPage({ brief, mode = "plan", onBack, onComplete, onOpenPlan 
                     <li
                       key={`row-${i}`}
                       className={`plan-row-item ${selectedSuggestion === i ? "selected" : ""}`}
-                      style={{ background: `${s.kind === "bed" ? FILL.bed : FILL.path}8c` }}
+                      style={{ background: `${FILL[s.kind]}8c` }}
                     >
                       <button
                         type="button"
@@ -1324,7 +1341,7 @@ export function PlanPage({ brief, mode = "plan", onBack, onComplete, onOpenPlan 
                       >
                         {s.label}
                       </button>
-                      <span className="plan-list-kind">{s.kind === "bed" ? "Bed" : "Path"}</span>
+                      <span className="plan-list-kind">{s.kind === "bed" ? "Bed" : s.kind === "path" ? "Path" : "Lawn"}</span>
                     </li>
                   ))}
                 </ul>
@@ -1495,6 +1512,13 @@ export function PlanPage({ brief, mode = "plan", onBack, onComplete, onOpenPlan 
                 </label>
                 <LightToggle value={selected.light} onChange={(light) => updateSelected({ light })} />
               </>
+            )}
+            {(isPath(selected) || selected.kind === "lawn") && (
+              <TextureToggle
+                value={selected.texture}
+                options={selected.kind === "lawn" ? ["none", "grass"] : ["none", "brick", "stone", "gravel"]}
+                onChange={(texture) => updateSelected({ texture })}
+              />
             )}
             {selected.kind === "other" && (
               <ColourPicker value={selected.colour} onChange={(colour) => updateSelected({ colour })} />
@@ -1744,6 +1768,66 @@ function LightToggle({ value, onChange }: { value: PlanLight | null; onChange: (
         ))}
       </div>
     </div>
+  );
+}
+
+const TEXTURE_LABELS: Record<PlanTexture, string> = { none: "Plain", grass: "Grass", brick: "Brick", stone: "Stone", gravel: "Gravel" };
+
+// Chooses the surface of a lawn or path from the options given.
+function TextureToggle({ value, options, onChange }: { value: PlanTexture; options: PlanTexture[]; onChange: (texture: PlanTexture) => void }) {
+  return (
+    <div className="plan-edge-toggle">
+      <span className="small muted">Texture</span>
+      <div className="plan-segment" role="group" aria-label="Texture">
+        {options.map((option) => (
+          <button key={option} type="button" className={value === option ? "on" : ""} aria-pressed={value === option} onClick={() => onChange(option)}>
+            {TEXTURE_LABELS[option]}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Patterns for the textures. Their tiles are sized in metres, so they keep their real size when zoomed.
+function TextureDefs({ mpp }: { mpp: number | null }) {
+  const m = (metres: number) => (mpp ? metres / mpp : metres * 10);
+  const grass = m(0.5);
+  const brickW = m(0.42);
+  const brickH = m(0.21);
+  const stone = m(0.8);
+  const gravel = m(0.3);
+  return (
+    <defs>
+      <pattern id="plan-texture-grass" patternUnits="userSpaceOnUse" width={grass} height={grass}>
+        <rect width={grass} height={grass} fill="#a9cc8e" />
+        <path
+          d={`M${m(0.08)} ${m(0.45)} L${m(0.13)} ${m(0.2)} M${m(0.3)} ${m(0.48)} L${m(0.33)} ${m(0.22)} M${m(0.42)} ${m(0.42)} L${m(0.46)} ${m(0.18)}`}
+          stroke="#7aa35c"
+          strokeWidth={m(0.03)}
+          strokeLinecap="round"
+          fill="none"
+        />
+      </pattern>
+      <pattern id="plan-texture-brick" patternUnits="userSpaceOnUse" width={brickW} height={brickH}>
+        <rect width={brickW} height={brickH} fill="#e8e2d6" />
+        <rect x={m(0.01)} y={m(0.01)} width={brickW - m(0.02)} height={brickH - m(0.02)} fill="#b8603f" />
+      </pattern>
+      <pattern id="plan-texture-stone" patternUnits="userSpaceOnUse" width={stone} height={stone}>
+        <rect width={stone} height={stone} fill="#c9c5bb" stroke="#8f8a80" strokeWidth={m(0.03)} />
+      </pattern>
+      <pattern id="plan-texture-gravel" patternUnits="userSpaceOnUse" width={gravel} height={gravel}>
+        <rect width={gravel} height={gravel} fill="#d9d0bc" />
+        {[
+          [0.08, 0.1],
+          [0.21, 0.22],
+          [0.12, 0.25],
+          [0.25, 0.07],
+        ].map(([x, y]) => (
+          <circle key={`${x}-${y}`} cx={m(x)} cy={m(y)} r={m(0.03)} fill="#9a8f7c" />
+        ))}
+      </pattern>
+    </defs>
   );
 }
 

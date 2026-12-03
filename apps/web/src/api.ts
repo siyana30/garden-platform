@@ -258,9 +258,11 @@ export function completeBrief(id: string): Promise<Brief> {
   return request(`/api/briefs/${id}/complete`, { method: "POST" });
 }
 
-export type PlanShapeKind = "boundary" | "building" | "patio" | "garage" | "tree" | "bed" | "other" | "path" | "entrance";
+export type PlanShapeKind = "boundary" | "building" | "patio" | "garage" | "tree" | "bed" | "other" | "path" | "entrance" | "lawn";
 // How much light an obstacle lets through: solid walls and fences, open railings, or a canopy of leaves.
 export type PlanLight = "solid" | "open" | "canopy";
+// The surface of a lawn or path: plain colour, or a texture drawn on the canvas.
+export type PlanTexture = "none" | "grass" | "brick" | "stone" | "gravel";
 
 // A shape on the plan. Points are in pixels of the base sketch.
 export interface PlanShape {
@@ -281,6 +283,7 @@ export interface PlanShape {
   light: PlanLight | null;
   // Paths only: the width in metres.
   widthM: number | null;
+  texture: PlanTexture;
 }
 
 export type PlanColour = "green" | "blue" | "red" | "yellow" | "purple";
@@ -347,6 +350,7 @@ export function savePlanShapes(
     heightM: number | null;
     light: PlanLight | null;
     widthM: number | null;
+    texture: PlanTexture;
   }[],
 ): Promise<Plan> {
   return request(`/api/briefs/${briefId}/plan/shapes`, { method: "PUT", body: JSON.stringify({ shapes }) });
