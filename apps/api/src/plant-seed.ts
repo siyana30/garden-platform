@@ -39,7 +39,7 @@ export const PLANT_SEED: SeedPlant[] = [
   { scientificName: "Rudbeckia fulgida", kind: "perennial" },
   { scientificName: "Geranium macrorrhizum", kind: "perennial" },
   { scientificName: "Achillea millefolium", kind: "perennial" },
-  { scientificName: "Perovskia atriplicifolia", kind: "perennial" },
+  { scientificName: "Perovskia atriplicifolia", kind: "perennial", synonyms: ["Salvia yangii"] },
   { scientificName: "Sedum spectabile", kind: "perennial", synonyms: ["Hylotelephium spectabile"] },
   { scientificName: "Hemerocallis fulva", kind: "perennial" },
   { scientificName: "Iris sibirica", kind: "perennial" },
@@ -52,7 +52,7 @@ export const PLANT_SEED: SeedPlant[] = [
   { scientificName: "Festuca glauca", kind: "grass" },
   { scientificName: "Molinia caerulea", kind: "grass" },
   { scientificName: "Panicum virgatum", kind: "grass" },
-  { scientificName: "Pennisetum alopecuroides", kind: "grass" },
+  { scientificName: "Pennisetum alopecuroides", kind: "grass", synonyms: ["Cenchrus alopecuroides"] },
   { scientificName: "Deschampsia cespitosa", kind: "grass" },
   // Groundcovers
   { scientificName: "Vinca minor", kind: "groundcover" },

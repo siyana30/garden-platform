@@ -1,25 +1,24 @@
 import { pool } from "./db.js";
+import { MANUAL_PLANTS, type ManualPlant } from "./plant-manual.js";
 import { PLANT_SEED, type PlantKind, type SeedPlant } from "./plant-seed.js";
 
-// Fills the plant catalogue from Trefle (taxonomy, height) and Perenual (hardiness, sun, water).
-// Run it on your own computer, with the keys passed for that one run:
-//   TREFLE_API_TOKEN=... PERENUAL_API_KEY=... DATABASE_URL=... npm run import-plants
+// Fills the plant catalogue. Names, family and height come from Trefle. Hardiness, sun, moisture and
+// drought tolerance come from plant-manual.ts, a provisional draft. Every row is stored with reviewed = false
+// until a person has checked it.
+//   TREFLE_API_TOKEN=... DATABASE_URL=... npm run import-plants
 //   add --dry-run to print what would be stored without writing to the database.
 //   add --update to overwrite species already in the catalogue (reviewed flags are kept).
 
 const TREFLE = "https://trefle.io/api/v1";
-const PERENUAL = "https://perenual.com/api/v2";
 const TREFLE_DELAY_MS = 1100; // Trefle allows about 60 requests a minute
-const PERENUAL_DELAY_MS = 3000; // Perenual's free plan allows far fewer requests
 
 const args = new Set(process.argv.slice(2));
 const dryRun = args.has("--dry-run");
 const update = args.has("--update");
 
 const trefleKey = process.env.TREFLE_API_TOKEN;
-const perenualKey = process.env.PERENUAL_API_KEY;
-if (!trefleKey || !perenualKey) {
-  console.error("Set TREFLE_API_TOKEN and PERENUAL_API_KEY before running the import.");
+if (!trefleKey) {
+  console.error("Set TREFLE_API_TOKEN before running the import.");
   process.exit(1);
 }
 
@@ -30,8 +29,8 @@ interface PlantRecord {
   kind: PlantKind;
   hardyZone: number;
   heightM: number | null;
-  sun: "full" | "part" | "shade";
-  moisture: "dry" | "medium" | "wet";
+  sun: ManualPlant["sun"];
+  moisture: ManualPlant["moisture"];
   droughtTolerant: boolean;
   sourceId: string;
 }
@@ -74,74 +73,36 @@ async function fromTrefle(name: string) {
   };
 }
 
-// Perenual: find the species by name, then read hardiness, sun and watering.
-async function fromPerenual(name: string) {
-  const search = await getJson(`${PERENUAL}/species-list?key=${perenualKey}&q=${encodeURIComponent(name)}`);
-  const match = (search.data ?? []).find((s: any) =>
-    (Array.isArray(s.scientific_name) ? s.scientific_name : [s.scientific_name]).some((n: string) => sameName(n ?? "", name)),
-  );
-  if (!match) return null;
-  const detail = await getJson(`${PERENUAL}/species/details/${match.id}?key=${perenualKey}`);
-  return detail as any;
-}
-
-// Perenual's sunlight list may hold several values. The first full, part or shade value wins.
-function sunFrom(values: string[]): "full" | "part" | "shade" | null {
-  const text = values.map((v) => v.toLowerCase()).join("|");
-  if (text.includes("full sun")) return "full";
-  if (text.includes("part")) return "part";
-  if (text.includes("shade")) return "shade";
-  return null;
-}
-
-function moistureFrom(watering: string): "dry" | "medium" | "wet" | null {
-  const w = watering.toLowerCase();
-  if (w === "frequent") return "wet";
-  if (w === "average") return "medium";
-  if (w === "minimum" || w === "none") return "dry";
-  return null;
-}
-
-// Returns the record, or the reason it was skipped. Tries the current name, then older synonyms.
+// Returns the record, or the reason it was skipped. Checks the drafted data first, so no Trefle
+// request is spent on a plant that has no drafted data.
 async function build(seed: SeedPlant): Promise<PlantRecord | { skip: string }> {
+  const manual = MANUAL_PLANTS[seed.scientificName];
+  if (!manual) return { skip: "no drafted growing data in plant-manual.ts" };
+
   const names = [seed.scientificName, ...(seed.synonyms ?? [])];
   let trefle: Awaited<ReturnType<typeof fromTrefle>> = null;
-  let perenual: any = null;
   let used = seed.scientificName;
   for (const name of names) {
-    if (!trefle) {
-      trefle = await fromTrefle(name);
-      await sleep(TREFLE_DELAY_MS);
-    }
-    if (!perenual) {
-      perenual = await fromPerenual(name);
-      await sleep(PERENUAL_DELAY_MS);
-    }
-    if (trefle || perenual) {
+    trefle = await fromTrefle(name);
+    await sleep(TREFLE_DELAY_MS);
+    if (trefle) {
       used = name;
       break;
     }
   }
-
-  if (!trefle && !perenual) return { skip: "not found in Trefle or Perenual" };
-  const minZone = Number.parseInt(perenual?.hardiness?.min ?? "", 10);
-  if (!Number.isFinite(minZone)) return { skip: "no USDA hardiness zone in Perenual" };
-  const sun = sunFrom(perenual?.sunlight ?? []);
-  if (!sun) return { skip: "no sun requirement in Perenual" };
-  const moisture = moistureFrom(perenual?.watering ?? "");
-  if (!moisture) return { skip: "no watering level in Perenual" };
+  if (!trefle) return { skip: "not found in Trefle" };
 
   return {
     scientificName: used,
-    commonName: trefle?.commonName || perenual?.common_name || "",
-    family: trefle?.family ?? perenual?.family ?? null,
+    commonName: trefle.commonName,
+    family: trefle.family,
     kind: seed.kind,
-    hardyZone: Math.min(13, Math.max(1, minZone)),
-    heightM: trefle?.heightM ?? null,
-    sun,
-    moisture,
-    droughtTolerant: (perenual?.watering ?? "").toLowerCase() === "minimum",
-    sourceId: `trefle:${trefle?.id ?? "-"};perenual:${perenual?.id ?? "-"}`,
+    hardyZone: manual.hardyZone,
+    heightM: manual.heightM ?? trefle.heightM,
+    sun: manual.sun,
+    moisture: manual.moisture,
+    droughtTolerant: manual.droughtTolerant,
+    sourceId: `trefle:${trefle.id}`,
   };
 }
 
@@ -157,8 +118,9 @@ async function save(r: PlantRecord): Promise<"inserted" | "updated" | "kept"> {
     `insert into plant_species
        (scientific_name, common_name, family, kind, hardy_zone, height_m, sun, moisture, drought_tolerant,
         source, source_id, licence)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'Trefle; Perenual', $10,
-             'Trefle CC-BY-4.0; Perenual terms of use')
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+             'Trefle; drafted growing data (plant-manual.ts)', $10,
+             'Trefle CC-BY-4.0; drafted values, not yet checked')
      on conflict (scientific_name) ${conflict}
      returning (xmax = 0) as inserted`,
     [r.scientificName, r.commonName, r.family, r.kind, r.hardyZone, r.heightM, r.sun, r.moisture, r.droughtTolerant, r.sourceId],
